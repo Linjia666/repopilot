@@ -1,0 +1,24 @@
+package com.lin.repopilot.common;
+
+public enum ErrorCode {
+    INVALID_URL(400),
+    PATH_FORBIDDEN(400),
+    NOT_PUBLIC(403),
+    NOT_FOUND(404),
+    CLONE_IN_PROGRESS(409),
+    REPO_TOO_LARGE(413),
+    CLONE_FAILED(500),
+    INTERNAL_ERROR(500),
+    GITHUB_API_ERROR(502),
+    CLONE_TIMEOUT(504);
+
+    private final int httpStatus;
+
+    ErrorCode(int httpStatus) {
+        this.httpStatus = httpStatus;
+    }
+
+    public int httpStatus() {
+        return httpStatus;
+    }
+}

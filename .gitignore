@@ -31,3 +31,11 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### RepoPilot ###
+.env
+CLAUDE.md
+frontend/node_modules/
+frontend/dist/
+workspace/
+.workbuddy/
