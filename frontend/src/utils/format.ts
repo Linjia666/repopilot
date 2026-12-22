@@ -25,10 +25,28 @@ export function statusType(status: string | null | undefined): 'success' | 'dang
     case 'FAILED':
       return 'danger'
     case 'CLONING':
+    case 'INDEXING':
       return 'warning'
     default:
       return 'info'
   }
+}
+
+export function percent(rate: number | null | undefined): string {
+  if (rate === null || rate === undefined) {
+    return '-'
+  }
+  return `${(rate * 100).toFixed(2)}%`
+}
+
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) {
+    return '-'
+  }
+  if (ms < 1000) {
+    return `${ms} ms`
+  }
+  return `${(ms / 1000).toFixed(2)} s（${ms} ms）`
 }
 
 export function errorText(e: unknown): string {

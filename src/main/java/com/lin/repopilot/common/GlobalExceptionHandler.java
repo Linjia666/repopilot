@@ -4,7 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -28,7 +30,19 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
-        return ResponseEntity.status(404).body(ApiResponse.error(ErrorCode.NOT_FOUND.name(), "资源不存在"));
+        boolean pathVariable = e.getParameter() != null
+                && e.getParameter().getParameterAnnotation(PathVariable.class) != null;
+        if (pathVariable) {
+            return ResponseEntity.status(404).body(ApiResponse.error(ErrorCode.NOT_FOUND.name(), "资源不存在"));
+        }
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.error(ErrorCode.INVALID_PARAMETER.name(), "参数类型不合法：" + e.getName()));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingParameter(MissingServletRequestParameterException e) {
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.error(ErrorCode.INVALID_PARAMETER.name(), "缺少必填参数：" + e.getParameterName()));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

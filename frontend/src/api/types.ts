@@ -59,3 +59,108 @@ export interface TreeView {
   commitSha: string
   entries: TreeEntry[]
 }
+
+export interface IndexJobView {
+  id: number
+  snapshotId: number
+  latestSuccessJobId: number | null
+  status: 'PENDING' | 'INDEXING' | 'SUCCESS' | 'FAILED'
+  totalFiles: number
+  processedFiles: number
+  parsed: number
+  parseFailed: number
+  skipped: number
+  skippedSensitive: number
+  symbolCount: number
+  callEdgeCount: number
+  resolved: number
+  unresolved: number
+  parseSuccessRate: number | null
+  callResolutionRate: number | null
+  durationMs: number | null
+  errorCode: string | null
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface IndexedFileView {
+  id: number
+  path: string
+  language: string | null
+  sizeBytes: number
+  lineCount: number | null
+  parseStatus: string
+  parseError: string | null
+}
+
+export interface SymbolDefinitionView {
+  id: number
+  indexJobId: number
+  fileId: number
+  filePath: string
+  parentSymbolId: number | null
+  kind: string
+  name: string
+  qualifiedName: string
+  signature: string
+  qualifiedSignature: string | null
+  visibility: string
+  startLine: number
+  endLine: number
+}
+
+export interface PageView<T> {
+  items: T[]
+  total: number
+  page: number
+  size: number
+  totalPages: number
+}
+
+export interface CallEdgeView {
+  id: number
+  callerSymbolId: number
+  callerKind: string
+  callerName: string
+  callerQualifiedName: string
+  callerSignature: string
+  callerFilePath: string
+  callerStartLine: number
+  calleeSymbolId: number | null
+  calleeKind: string | null
+  calleeName: string
+  calleeSignature: string | null
+  calleeQualifiedName: string | null
+  calleeFilePath: string | null
+  calleeStartLine: number | null
+  callFilePath: string
+  callLine: number
+  resolutionStatus: 'RESOLVED' | 'UNRESOLVED'
+}
+
+export interface SearchView {
+  query: string
+  indexJobId: number
+  files: IndexedFileView[]
+  filesTotal: number
+  symbols: SymbolDefinitionView[]
+  symbolsTotal: number
+}
+
+export interface SourceLineView {
+  line: number
+  text: string
+}
+
+export interface SourceView {
+  snapshotId: number
+  commitSha: string
+  path: string
+  language: string
+  startLine: number
+  endLine: number
+  totalLines: number
+  lines: SourceLineView[]
+}

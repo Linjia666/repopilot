@@ -4,6 +4,7 @@ import com.lin.repopilot.common.BizException;
 import com.lin.repopilot.common.ErrorCode;
 import com.lin.repopilot.config.AppProperties;
 import com.lin.repopilot.mapper.CloneJobMapper;
+import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.RepositoryMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
 import com.lin.repopilot.model.dto.CloneJobView;
@@ -13,6 +14,7 @@ import com.lin.repopilot.model.dto.ParsedRepo;
 import com.lin.repopilot.model.dto.RepositoryView;
 import com.lin.repopilot.model.dto.SnapshotView;
 import com.lin.repopilot.model.entity.CloneJob;
+import com.lin.repopilot.model.entity.IndexJob;
 import com.lin.repopilot.model.entity.RepositoryEntity;
 import com.lin.repopilot.model.entity.RepositorySnapshot;
 import java.time.LocalDateTime;
@@ -29,28 +31,33 @@ public class RepositoryService {
     private final RepositoryMapper repositoryMapper;
     private final SnapshotMapper snapshotMapper;
     private final CloneJobMapper cloneJobMapper;
+    private final IndexJobMapper indexJobMapper;
     private final UrlValidator urlValidator;
     private final GitHubApiClient githubApiClient;
     private final AppProperties properties;
     private final ThreadPoolTaskExecutor cloneJobExecutor;
     private final CloneWorker cloneWorker;
     private final WorkspaceManager workspaceManager;
-    private final Object repoLock = new Object();
+    private final RepositoryMutationLock repoLock;
 
     public RepositoryService(RepositoryMapper repositoryMapper, SnapshotMapper snapshotMapper,
-                             CloneJobMapper cloneJobMapper, UrlValidator urlValidator,
+                             CloneJobMapper cloneJobMapper, IndexJobMapper indexJobMapper,
+                             UrlValidator urlValidator,
                              GitHubApiClient githubApiClient, AppProperties properties,
                              @Qualifier("cloneJobExecutor") ThreadPoolTaskExecutor cloneJobExecutor,
-                             CloneWorker cloneWorker, WorkspaceManager workspaceManager) {
+                             CloneWorker cloneWorker, WorkspaceManager workspaceManager,
+                             RepositoryMutationLock repoLock) {
         this.repositoryMapper = repositoryMapper;
         this.snapshotMapper = snapshotMapper;
         this.cloneJobMapper = cloneJobMapper;
+        this.indexJobMapper = indexJobMapper;
         this.urlValidator = urlValidator;
         this.githubApiClient = githubApiClient;
         this.properties = properties;
         this.cloneJobExecutor = cloneJobExecutor;
         this.cloneWorker = cloneWorker;
         this.workspaceManager = workspaceManager;
+        this.repoLock = repoLock;
     }
 
     public CreateRepositoryResponse createRepository(String rawUrl) {
@@ -132,6 +139,12 @@ public class RepositoryService {
             if (active != null) {
                 throw new BizException(ErrorCode.CLONE_IN_PROGRESS,
                         "仓库存在进行中的克隆任务（job " + active.getId() + "，状态 " + active.getStatus() + "），拒绝删除");
+            }
+            IndexJob activeIndex = indexJobMapper.findActiveByRepositoryId(id);
+            if (activeIndex != null) {
+                throw new BizException(ErrorCode.INDEX_IN_PROGRESS,
+                        "仓库存在进行中的索引任务（job " + activeIndex.getId() + "，状态 " + activeIndex.getStatus()
+                                + "），拒绝删除");
             }
             List<RepositorySnapshot> snapshots = snapshotMapper.findByRepositoryId(id);
             for (RepositorySnapshot snapshot : snapshots) {

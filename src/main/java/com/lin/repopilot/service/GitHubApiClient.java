@@ -9,11 +9,13 @@ import com.lin.repopilot.model.dto.GitHubRepoInfo;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.ProxySelector;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import com.lin.repopilot.config.ProxyConfig;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -30,10 +32,14 @@ public class GitHubApiClient {
         String base = properties.getGithub().getApiBaseUrl();
         this.apiBaseUrl = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
         validateApiBase(this.apiBaseUrl);
-        this.httpClient = HttpClient.newBuilder()
+        HttpClient.Builder builder = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(properties.getGithub().getConnectTimeoutSeconds()))
-                .build();
+                .connectTimeout(Duration.ofSeconds(properties.getGithub().getConnectTimeoutSeconds()));
+        ProxySelector proxySelector = ProxyConfig.buildSelector(properties.getProxy());
+        if (proxySelector != null) {
+            builder.proxy(proxySelector);
+        }
+        this.httpClient = builder.build();
     }
 
     public GitHubRepoInfo fetchRepo(String owner, String name) {

@@ -134,5 +134,33 @@ class GitTreeInspectorTest {
 
         GitTreeInspector.TreeStats stats = inspector.stats(dir, commitId.getName());
         assertEquals(6, stats.fileCount());
+
+        List<TreeEntry> all = inspector.listAllEntries(dir, commitId.getName());
+        assertEquals(6, all.size());
+        TreeEntry nestedProps = all.stream().filter(e -> e.path().equals("config/app.properties")).findFirst().orElseThrow();
+        assertEquals("FILE", nestedProps.type());
+        TreeEntry submoduleEntry = all.stream().filter(e -> e.path().equals("modules/sub")).findFirst().orElseThrow();
+        assertEquals("SUBMODULE", submoduleEntry.type());
+        TreeEntry symlinkEntry = all.stream().filter(e -> e.path().equals("link-to-etc")).findFirst().orElseThrow();
+        assertEquals("SYMLINK", symlinkEntry.type());
+        assertTrue(all.stream().noneMatch(e -> "DIR".equals(e.type())));
+
+        TreeEntry found = inspector.findEntry(dir, commitId.getName(), "config/app.properties");
+        assertEquals("FILE", found.type());
+        assertEquals("app.properties", found.name());
+        assertEquals("DIR", inspector.findEntry(dir, commitId.getName(), "config").type());
+        assertNull(inspector.findEntry(dir, commitId.getName(), "missing"));
+
+        assertEquals("a=b", new String(inspector.readBlob(dir, commitId.getName(), "config/app.properties"),
+                StandardCharsets.UTF_8));
+        BizException symlinkRead = assertThrows(BizException.class,
+                () -> inspector.readBlob(dir, commitId.getName(), "link-to-etc"));
+        assertEquals(ErrorCode.PATH_FORBIDDEN, symlinkRead.errorCode());
+        BizException dirRead = assertThrows(BizException.class,
+                () -> inspector.readBlob(dir, commitId.getName(), "config"));
+        assertEquals(ErrorCode.PATH_FORBIDDEN, dirRead.errorCode());
+        BizException missingRead = assertThrows(BizException.class,
+                () -> inspector.readBlob(dir, commitId.getName(), "missing"));
+        assertEquals(ErrorCode.NOT_FOUND, missingRead.errorCode());
     }
 }

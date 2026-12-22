@@ -55,9 +55,21 @@
         <template #default="{ row }">{{ formatBytes(row.totalBytes) }}</template>
       </el-table-column>
       <el-table-column prop="createdAt" label="创建时间" width="170" />
-      <el-table-column label="操作" width="140" fixed="right">
+      <el-table-column label="索引" width="150">
         <template #default="{ row }">
-          <el-button size="small" type="primary" plain @click="goTree(row.id)">查看文件树</el-button>
+          <template v-if="row.indexJob">
+            <el-tag :type="statusType(row.indexJob.status)" size="small">{{ row.indexJob.status }}</el-tag>
+            <div v-if="row.indexJob.latestSuccessJobId != null" class="index-sub">
+              可用版本 #{{ row.indexJob.latestSuccessJobId }}
+            </div>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="240" fixed="right">
+        <template #default="{ row }">
+          <el-button size="small" type="primary" plain @click="goTree(row.id)">文件树</el-button>
+          <el-button size="small" type="primary" @click="goIndex(row.id)">代码索引</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -68,15 +80,19 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getCloneJob, getRepository, listSnapshots, syncRepository, waitForJob } from '../api/repositories'
-import type { CloneJobView, RepositoryView, SnapshotView } from '../api/types'
+import { getCloneJob, getRepository, getSnapshotIndex, listSnapshots, syncRepository, waitForJob } from '../api/repositories'
+import type { CloneJobView, IndexJobView, RepositoryView, SnapshotView } from '../api/types'
 import { errorText, formatBytes, formatKb, statusType } from '../utils/format'
+
+interface SnapshotRow extends SnapshotView {
+  indexJob: IndexJobView | null
+}
 
 const route = useRoute()
 const router = useRouter()
 const repoId = Number(route.params.id)
 const repo = ref<RepositoryView | null>(null)
-const snapshots = ref<SnapshotView[]>([])
+const snapshots = ref<SnapshotRow[]>([])
 const latestJob = ref<CloneJobView | null>(null)
 const loading = ref(false)
 const syncing = ref(false)
@@ -87,12 +103,22 @@ async function load() {
   loading.value = true
   try {
     repo.value = await getRepository(repoId)
-    snapshots.value = await listSnapshots(repoId)
+    const list = await listSnapshots(repoId)
+    snapshots.value = list.map((snapshot) => ({ ...snapshot, indexJob: null }))
     if (repo.value.latestJobId) {
       latestJob.value = await getCloneJob(repo.value.latestJobId)
     } else {
       latestJob.value = null
     }
+    await Promise.all(
+      snapshots.value.map(async (row) => {
+        try {
+          row.indexJob = await getSnapshotIndex(row.id)
+        } catch {
+          row.indexJob = null
+        }
+      })
+    )
   } catch (e) {
     ElMessage.error(`加载失败：${errorText(e)}`)
   } finally {
@@ -130,5 +156,17 @@ function goTree(snapshotId: number) {
   router.push(`/snapshots/${snapshotId}/tree`)
 }
 
+function goIndex(snapshotId: number) {
+  router.push(`/snapshots/${snapshotId}/index`)
+}
+
 onMounted(load)
 </script>
+
+<style scoped>
+.index-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #909399;
+}
+</style>

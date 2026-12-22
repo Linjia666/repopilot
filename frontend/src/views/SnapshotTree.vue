@@ -3,6 +3,7 @@
     <div class="toolbar">
       <el-button @click="goBack">返回仓库详情</el-button>
       <h2 class="page-title" style="margin: 0">文件树 · 快照 #{{ snapshotId }}</h2>
+      <el-button type="primary" plain @click="goIndex">代码索引</el-button>
     </div>
 
     <el-alert
@@ -23,7 +24,18 @@
       :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
       border
     >
-      <el-table-column prop="name" label="名称" min-width="260" />
+      <el-table-column label="名称" min-width="260">
+        <template #default="{ row }">
+          <el-link
+            v-if="row.type === 'FILE' && !row.sensitive"
+            type="primary"
+            @click="openSource(row.path)"
+          >
+            {{ row.name }}
+          </el-link>
+          <span v-else>{{ row.name }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="类型" width="120">
         <template #default="{ row }">
           <el-tag :type="typeTag(row.type)">{{ typeLabel(row.type) }}</el-tag>
@@ -44,6 +56,15 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <el-drawer
+      v-model="drawerVisible"
+      size="72%"
+      :title="`源码预览 · ${sourcePath}`"
+      destroy-on-close
+    >
+      <SourceViewer v-if="drawerVisible && sourcePath" :snapshot-id="snapshotId" :path="sourcePath" />
+    </el-drawer>
   </div>
 </template>
 
@@ -54,6 +75,7 @@ import { ElMessage } from 'element-plus'
 import { getTree } from '../api/repositories'
 import type { TreeEntry, TreeEntryType } from '../api/types'
 import { errorText, formatBytes } from '../utils/format'
+import SourceViewer from '../components/SourceViewer.vue'
 
 interface TreeRow extends TreeEntry {
   children?: TreeRow[]
@@ -65,6 +87,8 @@ const snapshotId = Number(route.params.id)
 const rows = ref<TreeRow[]>([])
 const commitSha = ref('')
 const loading = ref(false)
+const drawerVisible = ref(false)
+const sourcePath = ref('')
 
 function toRow(entry: TreeEntry): TreeRow {
   return { ...entry }
@@ -128,6 +152,15 @@ function goBack() {
   } else {
     router.push('/')
   }
+}
+
+function goIndex() {
+  router.push(`/snapshots/${snapshotId}/index`)
+}
+
+function openSource(path: string) {
+  sourcePath.value = path
+  drawerVisible.value = true
 }
 
 onMounted(loadRoot)

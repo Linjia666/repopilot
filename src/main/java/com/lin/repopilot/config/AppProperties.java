@@ -11,6 +11,8 @@ public class AppProperties {
     private final Repo repo = new Repo();
     private final Clone clone = new Clone();
     private final Github github = new Github();
+    private final Index index = new Index();
+    private final Proxy proxy = new Proxy();
 
     @Data
     public static class Workspace {
@@ -38,5 +40,21 @@ public class AppProperties {
         private String token = "";
         private int connectTimeoutSeconds = 5;
         private int readTimeoutSeconds = 15;
+    }
+
+    @Data
+    public static class Index {
+        private String languageLevel = "JAVA_21";
+        private int corePoolSize = 1;
+        private int maxPoolSize = 1;
+        private int queueCapacity = 10;
+        private long minFreeMb = 64;
+    }
+
+    @Data
+    public static class Proxy {
+        private boolean enabled = false;
+        private String host = "";
+        private int port = 0;
     }
 }

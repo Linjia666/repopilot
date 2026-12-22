@@ -82,6 +82,91 @@ public class GitTreeInspector {
         }
     }
 
+    /**
+     * Lists every leaf entry in the commit tree (files, symlinks and gitlinks), recursively.
+     * Indexing and other security-sensitive callers can therefore work without touching the work tree.
+     */
+    public List<TreeEntry> listAllEntries(Path workspaceDir, String commitSha) throws IOException {
+        try (Repository repo = open(workspaceDir);
+             RevWalk revWalk = new RevWalk(repo);
+             TreeWalk treeWalk = new TreeWalk(repo)) {
+            RevCommit commit = revWalk.parseCommit(ObjectId.fromString(commitSha));
+            treeWalk.addTree(commit.getTree());
+            treeWalk.setRecursive(true);
+            List<TreeEntry> entries = new ArrayList<>();
+            while (treeWalk.next()) {
+                String path = treeWalk.getPathString();
+                String name = treeWalk.getNameString();
+                FileMode mode = treeWalk.getFileMode(0);
+                ObjectId objectId = treeWalk.getObjectId(0);
+                if (FileMode.GITLINK.equals(mode)) {
+                    entries.add(new TreeEntry(path, name, "SUBMODULE", null, objectId.getName(),
+                            SensitiveRules.isSensitive(name), null));
+                } else if (FileMode.SYMLINK.equals(mode)) {
+                    entries.add(new TreeEntry(path, name, "SYMLINK", blobSize(repo, objectId),
+                            objectId.getName(), SensitiveRules.isSensitive(name), null));
+                } else {
+                    entries.add(new TreeEntry(path, name, "FILE", blobSize(repo, objectId),
+                            objectId.getName(), SensitiveRules.isSensitive(name), null));
+                }
+            }
+            return entries;
+        }
+    }
+
+    /**
+     * Finds one exact entry in the commit tree. Returns null when the path does not exist.
+     * The returned entry is never resolved through the filesystem, so symlinks are not followed.
+     */
+    public TreeEntry findEntry(Path workspaceDir, String commitSha, String normalizedPath) throws IOException {
+        try (Repository repo = open(workspaceDir); RevWalk revWalk = new RevWalk(repo)) {
+            RevCommit commit = revWalk.parseCommit(ObjectId.fromString(commitSha));
+            try (TreeWalk treeWalk = TreeWalk.forPath(repo, normalizedPath, commit.getTree())) {
+                if (treeWalk == null) {
+                    return null;
+                }
+                FileMode mode = treeWalk.getFileMode(0);
+                ObjectId objectId = treeWalk.getObjectId(0);
+                String name = treeWalk.getNameString();
+                if (treeWalk.isSubtree()) {
+                    return new TreeEntry(normalizedPath, name, "DIR", null, null,
+                            SensitiveRules.isSensitive(name), hasVisibleChildren(repo, objectId));
+                }
+                if (FileMode.GITLINK.equals(mode)) {
+                    return new TreeEntry(normalizedPath, name, "SUBMODULE", null, objectId.getName(),
+                            SensitiveRules.isSensitive(name), null);
+                }
+                if (FileMode.SYMLINK.equals(mode)) {
+                    return new TreeEntry(normalizedPath, name, "SYMLINK", blobSize(repo, objectId),
+                            objectId.getName(), SensitiveRules.isSensitive(name), null);
+                }
+                return new TreeEntry(normalizedPath, name, "FILE", blobSize(repo, objectId),
+                        objectId.getName(), SensitiveRules.isSensitive(name), null);
+            }
+        }
+    }
+
+    /**
+     * Reads a regular-file blob directly from Git objects. Directories, symlinks and submodules are rejected.
+     */
+    public byte[] readBlob(Path workspaceDir, String commitSha, String normalizedPath) throws IOException {
+        try (Repository repo = open(workspaceDir); RevWalk revWalk = new RevWalk(repo)) {
+            RevCommit commit = revWalk.parseCommit(ObjectId.fromString(commitSha));
+            try (TreeWalk treeWalk = TreeWalk.forPath(repo, normalizedPath, commit.getTree())) {
+                if (treeWalk == null) {
+                    throw new BizException(ErrorCode.NOT_FOUND, "文件不存在：" + normalizedPath);
+                }
+                FileMode mode = treeWalk.getFileMode(0);
+                if (treeWalk.isSubtree() || FileMode.GITLINK.equals(mode) || FileMode.SYMLINK.equals(mode)
+                        || (!FileMode.REGULAR_FILE.equals(mode) && !FileMode.EXECUTABLE_FILE.equals(mode))) {
+                    throw new BizException(ErrorCode.PATH_FORBIDDEN, "路径不是普通文件：" + normalizedPath);
+                }
+                ObjectId objectId = treeWalk.getObjectId(0);
+                return repo.open(objectId, Constants.OBJ_BLOB).getBytes();
+            }
+        }
+    }
+
     private ObjectId findSubtree(Repository repo, ObjectId treeId, String segment, String fullPath) throws IOException {
         try (TreeWalk treeWalk = new TreeWalk(repo)) {
             treeWalk.addTree(treeId);

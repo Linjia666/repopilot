@@ -55,3 +55,87 @@ CREATE TABLE IF NOT EXISTS analysis_task (
     CONSTRAINT fk_analysis_task_repository FOREIGN KEY (repository_id) REFERENCES repository (id) ON DELETE CASCADE,
     CONSTRAINT fk_analysis_task_snapshot FOREIGN KEY (snapshot_id) REFERENCES repository_snapshot (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS index_job (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    snapshot_id BIGINT NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    total_files INT NOT NULL DEFAULT 0,
+    processed_files INT NOT NULL DEFAULT 0,
+    parsed INT NOT NULL DEFAULT 0,
+    parse_failed INT NOT NULL DEFAULT 0,
+    skipped INT NOT NULL DEFAULT 0,
+    skipped_sensitive INT NOT NULL DEFAULT 0,
+    symbol_count INT NOT NULL DEFAULT 0,
+    call_edge_count INT NOT NULL DEFAULT 0,
+    resolved INT NOT NULL DEFAULT 0,
+    unresolved INT NOT NULL DEFAULT 0,
+    duration_ms BIGINT NULL,
+    error_code VARCHAR(40) NULL,
+    error_message VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME(3) NULL,
+    finished_at DATETIME(3) NULL,
+    PRIMARY KEY (id),
+    KEY idx_index_job_snapshot (snapshot_id),
+    KEY idx_index_job_status (status),
+    CONSTRAINT fk_index_job_snapshot FOREIGN KEY (snapshot_id) REFERENCES repository_snapshot (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS indexed_file (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    index_job_id BIGINT NOT NULL,
+    path VARCHAR(700) NOT NULL,
+    language VARCHAR(32) NULL,
+    size_bytes BIGINT NOT NULL DEFAULT 0,
+    line_count INT NULL,
+    parse_status VARCHAR(24) NOT NULL,
+    parse_error VARCHAR(500) NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_indexed_file_job_path (index_job_id, path),
+    CONSTRAINT fk_indexed_file_job FOREIGN KEY (index_job_id) REFERENCES index_job (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS code_symbol (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    index_job_id BIGINT NOT NULL,
+    file_id BIGINT NOT NULL,
+    parent_symbol_id BIGINT NULL,
+    kind VARCHAR(16) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    qualified_name VARCHAR(1024) NOT NULL,
+    signature VARCHAR(1024) NOT NULL,
+    qualified_signature VARCHAR(1024) NULL,
+    visibility VARCHAR(16) NOT NULL,
+    start_line INT NOT NULL,
+    end_line INT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_code_symbol_job_name (index_job_id, name),
+    KEY idx_code_symbol_file (file_id),
+    KEY idx_code_symbol_parent (parent_symbol_id),
+    CONSTRAINT fk_code_symbol_job FOREIGN KEY (index_job_id) REFERENCES index_job (id) ON DELETE CASCADE,
+    CONSTRAINT fk_code_symbol_file FOREIGN KEY (file_id) REFERENCES indexed_file (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS call_edge (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    index_job_id BIGINT NOT NULL,
+    caller_symbol_id BIGINT NOT NULL,
+    callee_symbol_id BIGINT NULL,
+    callee_name VARCHAR(255) NOT NULL,
+    callee_signature VARCHAR(1024) NULL,
+    callee_qualified_name VARCHAR(1024) NULL,
+    call_file_id BIGINT NOT NULL,
+    call_line INT NOT NULL,
+    resolution_status VARCHAR(16) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_call_edge_job_callee (index_job_id, callee_symbol_id),
+    KEY idx_call_edge_job_caller (index_job_id, caller_symbol_id),
+    KEY idx_call_edge_file (call_file_id),
+    KEY idx_call_edge_callee_symbol (callee_symbol_id),
+    KEY idx_call_edge_caller_symbol (caller_symbol_id),
+    CONSTRAINT fk_call_edge_job FOREIGN KEY (index_job_id) REFERENCES index_job (id) ON DELETE CASCADE,
+    CONSTRAINT fk_call_edge_caller FOREIGN KEY (caller_symbol_id) REFERENCES code_symbol (id) ON DELETE CASCADE,
+    CONSTRAINT fk_call_edge_callee FOREIGN KEY (callee_symbol_id) REFERENCES code_symbol (id) ON DELETE CASCADE,
+    CONSTRAINT fk_call_edge_file FOREIGN KEY (call_file_id) REFERENCES indexed_file (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

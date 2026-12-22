@@ -14,6 +14,19 @@
     </div>
 
     <el-alert
+      v-if="loadError"
+      type="error"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 12px"
+    >
+      <template #title>
+        <span>{{ loadError }}</span>
+        <el-button size="small" type="danger" plain style="margin-left: 12px" @click="load">重试</el-button>
+      </template>
+    </el-alert>
+
+    <el-alert
       v-if="banner"
       :title="banner"
       :type="bannerType"
@@ -68,13 +81,15 @@ const adding = ref(false)
 const newUrl = ref('')
 const banner = ref('')
 const bannerType = ref<'success' | 'info' | 'warning' | 'error'>('info')
+const loadError = ref('')
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     repositories.value = await listRepositories()
   } catch (e) {
-    ElMessage.error(`加载失败：${errorText(e)}`)
+    loadError.value = `加载仓库列表失败：${errorText(e)}`
   } finally {
     loading.value = false
   }

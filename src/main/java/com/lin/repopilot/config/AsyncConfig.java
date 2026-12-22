@@ -21,4 +21,18 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    @Bean("indexJobExecutor")
+    public ThreadPoolTaskExecutor indexJobExecutor(AppProperties properties) {
+        AppProperties.Index index = properties.getIndex();
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(index.getCorePoolSize());
+        executor.setMaxPoolSize(index.getMaxPoolSize());
+        executor.setQueueCapacity(index.getQueueCapacity());
+        executor.setThreadNamePrefix("index-job-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
 }

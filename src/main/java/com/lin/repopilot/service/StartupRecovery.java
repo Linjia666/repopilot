@@ -1,45 +1,83 @@
 package com.lin.repopilot.service;
 
+import com.lin.repopilot.mapper.CallEdgeMapper;
 import com.lin.repopilot.mapper.CloneJobMapper;
+import com.lin.repopilot.mapper.CodeSymbolMapper;
+import com.lin.repopilot.mapper.IndexJobMapper;
+import com.lin.repopilot.mapper.IndexedFileMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
 import java.time.LocalDateTime;
 import java.util.HashSet;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * On startup, marks jobs left in PENDING/CLONING by a previous process as FAILED and removes
- * snapshot workspaces that no committed snapshot row references.
+ * On startup, marks jobs left in PENDING/CLONING (or PENDING/INDEXING for indexing) by a previous
+ * process as FAILED. Stale index jobs keep their job row (with progress and every statistic column
+ * zeroed) while their partial indexed_file / code_symbol / call_edge rows are deleted; previously
+ * committed SUCCESS index versions are untouched. Orphaned snapshot workspaces are removed.
+ * Runs when singletons are ready but before the embedded web server accepts requests, so jobs
+ * created by new requests can never be mistaken for stale jobs.
  */
 @Component
-public class StartupRecovery implements ApplicationRunner {
+public class StartupRecovery implements SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(StartupRecovery.class);
 
     private final CloneJobMapper cloneJobMapper;
     private final SnapshotMapper snapshotMapper;
     private final WorkspaceManager workspaceManager;
+    private final IndexJobMapper indexJobMapper;
+    private final IndexedFileMapper indexedFileMapper;
+    private final CodeSymbolMapper codeSymbolMapper;
+    private final CallEdgeMapper callEdgeMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public StartupRecovery(CloneJobMapper cloneJobMapper, SnapshotMapper snapshotMapper,
-                           WorkspaceManager workspaceManager) {
+                           WorkspaceManager workspaceManager, IndexJobMapper indexJobMapper,
+                           IndexedFileMapper indexedFileMapper, CodeSymbolMapper codeSymbolMapper,
+                           CallEdgeMapper callEdgeMapper, PlatformTransactionManager transactionManager) {
         this.cloneJobMapper = cloneJobMapper;
         this.snapshotMapper = snapshotMapper;
         this.workspaceManager = workspaceManager;
+        this.indexJobMapper = indexJobMapper;
+        this.indexedFileMapper = indexedFileMapper;
+        this.codeSymbolMapper = codeSymbolMapper;
+        this.callEdgeMapper = callEdgeMapper;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    public void run(ApplicationArguments args) {
+    public void afterSingletonsInstantiated() {
         try {
-            int failed = cloneJobMapper.failStaleJobs("服务重启导致任务中断，未完成的克隆已作废", LocalDateTime.now());
-            if (failed > 0) {
-                log.warn("Marked {} stale clone jobs as FAILED on startup", failed);
+            Integer failedIndex = transactionTemplate.execute(status -> recoverJobs(LocalDateTime.now()));
+            if (failedIndex != null && failedIndex > 0) {
+                log.warn("Marked {} stale index jobs as FAILED on startup and cleared their partial index rows",
+                        failedIndex);
             }
             workspaceManager.cleanOrphanWorkspaces(new HashSet<>(snapshotMapper.findAllWorkspacePaths()));
         } catch (Exception e) {
             log.warn("Startup recovery failed: {}", e.getClass().getSimpleName());
         }
+    }
+
+    private Integer recoverJobs(LocalDateTime now) {
+        int failed = cloneJobMapper.failStaleJobs("服务重启导致任务中断，未完成的克隆已作废", now);
+        if (failed > 0) {
+            log.warn("Marked {} stale clone jobs as FAILED on startup", failed);
+        }
+        List<Long> staleIndexIds = indexJobMapper.findStaleIds();
+        for (Long staleId : staleIndexIds) {
+            callEdgeMapper.deleteByIndexJobId(staleId);
+            codeSymbolMapper.deleteByIndexJobId(staleId);
+            indexedFileMapper.deleteByIndexJobId(staleId);
+        }
+        return indexJobMapper.failStaleJobs(
+                "服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理", now);
     }
 }

@@ -2,7 +2,7 @@
   <div class="app-shell">
     <header class="app-header">
       <div class="brand" @click="goHome">RepoPilot</div>
-      <span class="subtitle">AI 代码缺陷诊断 Agent · 仓库接入与安全基线</span>
+      <span class="subtitle">AI 代码缺陷诊断 Agent · 仓库接入与代码索引</span>
     </header>
     <main class="app-main">
       <router-view />
