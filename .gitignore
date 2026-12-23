@@ -40,3 +40,7 @@ frontend/dist/
 workspace/
 .workbuddy/
 *.miora
+
+### RepoPilot evaluation raw trajectories (local only) ###
+docs/evaluation/runs/*/q*-steps.json
+docs/evaluation/runs/*/q*-detail-raw.json

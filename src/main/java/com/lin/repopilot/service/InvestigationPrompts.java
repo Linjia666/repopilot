@@ -80,6 +80,23 @@ public final class InvestigationPrompts {
                 """.formatted(snapshotId, indexJobId, question);
     }
 
+    /**
+     * Final user turn injected when the last allowed LLM round is reached. No tools are offered in
+     * that round, so this prompt tells the model to turn the evidence already collected into the
+     * structured report instead of requesting more tool calls.
+     */
+    public static String forcedConclusionPrompt(int maxSteps) {
+        return """
+                已到达最大思考轮数预算（max-steps=%d）的最后一轮：本轮不再提供任何工具，也无法再执行工具调用。
+                请立即停止调查，仅基于上方已有的工具结果与步骤证据，直接输出最终的结构化 JSON 报告（字段与约束同系统提示词，不要 Markdown 代码块、不要额外解释）。
+                要求：
+                - 只能引用此前通过 get_source 或 search_code_content 实际返回覆盖过的文件与行范围，不得编造未读到的文件、行号、符号或调用关系；
+                - note 必须对应该行范围的实际代码内容；证据不足时 confidence 使用 LOW，并在 uncertainties 中说明还缺少哪些证据；
+                - 即使证据不足，也必须给出至少 1 条 rootCauseHypotheses 与至少 1 条 fixSuggestions（可为下一步排查方向）；
+                - 不要再请求任何工具调用。
+                """.formatted(maxSteps);
+    }
+
     public static String repairPrompt(String error) {
         String safe = error == null ? "" : error.replaceAll("[\\r\\n]+", " ");
         if (safe.length() > 400) {

@@ -1,0 +1,103 @@
+{
+  "problemRestatement": "为什么私有仓库和不存在的仓库在 RepoPilot 中都会返回 `NOT_FOUND`？`NOT_PUBLIC` 在什么情况下才会返回？",
+  "rootCauseHypotheses": [
+    {
+      "hypothesis": "私有仓库和不存在的仓库返回 `NOT_FOUND` 可能是因为仓库信息查询逻辑中未正确处理私有仓库和非存在仓库的情况。",
+      "confidence": "MEDIUM"
+    },
+    {
+      "hypothesis": "`NOT_PUBLIC` 返回可能是在仓库为私有仓库且无法克隆时抛出的异常。",
+      "confidence": "MEDIUM"
+    }
+  ],
+  "evidence": [
+    {
+      "file": "src/main/java/com/lin/repopilot/service/GitHubApiClient.java",
+      "startLine": 40,
+      "endLine": 43,
+      "note": "GitHubApiClient 在查询私有仓库时抛出 NOT_PUBLIC 异常，表示仓库为私有且无法克隆。",
+      "callEdge": {
+        "callLine": 43,
+        "caller": "GitHubApiClient.get",
+        "callee": "BizException",
+        "resolution": "RESOLVED"
+      },
+      "unresolved": true,
+      "unresolvedCallEdges": [
+        {
+          "callLine": 41,
+          "calleeName": "asBoolean"
+        },
+        {
+          "callLine": 41,
+          "calleeName": "path"
+        }
+      ]
+    },
+    {
+      "file": "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+      "startLine": 74,
+      "endLine": 74,
+      "note": "CloneWorker 在找不到仓库记录时抛出 NOT_FOUND 异常。",
+      "callEdge": {
+        "callLine": 74,
+        "caller": "CloneWorker",
+        "callee": "BizException",
+        "resolution": "RESOLVED"
+      },
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    }
+  ],
+  "impactScope": "影响范围可能包括仓库信息查询和克隆操作。",
+  "fixSuggestions": [
+    "检查仓库信息查询逻辑，确保正确处理私有仓库和非存在仓库的情况。",
+    "检查 GlobalExceptionHandler 和 CloneWorker 中的异常处理逻辑，确保正确抛出和捕获 NOT_FOUND 异常。"
+  ],
+  "confidence": "MEDIUM",
+  "uncertainties": [
+    "需要进一步检查仓库信息查询的具体实现细节，以确定私有仓库和非存在仓库处理的具体逻辑。"
+  ],
+  "evidenceSummary": {
+    "submitted": 4,
+    "valid": 2,
+    "rejected": 2
+  },
+  "rejectedEvidence": [
+    {
+      "file": "src/main/java/com/lin/repopilot/common/ErrorCode.java",
+      "startLine": 6,
+      "endLine": 6,
+      "note": "ErrorCode 中定义了 NOT_PUBLIC 错误码，表示仓库为私有仓库。",
+      "callEdge": {
+        "callLine": 43,
+        "caller": "GitHubApiClient.get",
+        "callee": "BizException",
+        "resolution": "RESOLVED"
+      },
+      "reasons": [
+        "引用的调用边不存在（callLine=43，callee=BizException）"
+      ]
+    },
+    {
+      "file": "src/main/java/com/lin/repopilot/common/GlobalExceptionHandler.java",
+      "startLine": 31,
+      "endLine": 31,
+      "note": "GlobalExceptionHandler 在处理 NoResourceFoundException 时返回 404 状态码，对应 NOT_FOUND 错误。",
+      "callEdge": {
+        "callLine": 31,
+        "caller": "GlobalExceptionHandler.handleNoResource",
+        "callee": "ResponseEntity",
+        "resolution": "RESOLVED"
+      },
+      "reasons": [
+        "引用的调用边不存在（callLine=31，callee=ResponseEntity）"
+      ]
+    }
+  ],
+  "warnings": [
+    "证据 src/main/java/com/lin/repopilot/service/GitHubApiClient.java:40-43 行范围内还存在未解析调用边：asBoolean(第 41 行)、path(第 41 行)，不能作为确定调用关系依据"
+  ],
+  "confidenceAdjusted": false,
+  "unresolvedEvidenceCount": 1
+}

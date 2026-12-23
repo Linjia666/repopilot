@@ -1,0 +1,150 @@
+{
+  "problemRestatement": "auth-service 的 AuthService.login 按什么顺序裁决登录？各失败分支对应哪些 failReason，哪些失败会写登录记录/发事件？",
+  "rootCauseHypotheses": [
+    {
+      "hypothesis": "AuthService.login 方法按照严格的顺序进行登录裁决，每个失败分支都有对应的 failReason，所有失败都会写登录记录，部分失败会发送事件",
+      "confidence": "HIGH"
+    }
+  ],
+  "evidence": [
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+      "startLine": 51,
+      "endLine": 120,
+      "note": "login 方法实现了完整的登录裁决逻辑，按顺序检查账号存在性、锁定状态、禁用状态、过期状态、密码正确性，每个分支都有明确的 failReason 和返回值",
+      "callEdge": null,
+      "unresolved": true,
+      "unresolvedCallEdges": [
+        {
+          "callLine": 52,
+          "calleeName": "toString"
+        },
+        {
+          "callLine": 52,
+          "calleeName": "randomUUID"
+        },
+        {
+          "callLine": 60,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 62,
+          "calleeName": "getStatus"
+        },
+        {
+          "callLine": 63,
+          "calleeName": "isStillLocked"
+        },
+        {
+          "callLine": 64,
+          "calleeName": "isPwdExpired"
+        },
+        {
+          "callLine": 65,
+          "calleeName": "getFailedCount"
+        },
+        {
+          "callLine": 67,
+          "calleeName": "equals"
+        },
+        {
+          "callLine": 70,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 80,
+          "calleeName": "equals"
+        },
+        {
+          "callLine": 82,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 89,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 95,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 98,
+          "calleeName": "matches"
+        },
+        {
+          "callLine": 98,
+          "calleeName": "getPasswordHash"
+        },
+        {
+          "callLine": 104,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 108,
+          "calleeName": "LoginOutcome"
+        },
+        {
+          "callLine": 116,
+          "calleeName": "toString"
+        },
+        {
+          "callLine": 116,
+          "calleeName": "randomUUID"
+        },
+        {
+          "callLine": 119,
+          "calleeName": "LoginOutcome"
+        }
+      ]
+    },
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+      "startLine": 160,
+      "endLine": 173,
+      "note": "recordAndEmit 方法确保所有登录失败都会写入记录，且除 TOKEN_INVALID 外的所有失败都会发送 LOGIN_FAILED 事件",
+      "callEdge": null,
+      "unresolved": true,
+      "unresolvedCallEdges": [
+        {
+          "callLine": 167,
+          "calleeName": "equals"
+        },
+        {
+          "callLine": 170,
+          "calleeName": "toString"
+        },
+        {
+          "callLine": 170,
+          "calleeName": "randomUUID"
+        }
+      ]
+    },
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/model/LoginOutcome.java",
+      "startLine": 11,
+      "endLine": 16,
+      "note": "LoginOutcome 模型确认了返回结果包含 success、failReason、traceId 和 token 字段",
+      "callEdge": null,
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    }
+  ],
+  "impactScope": "影响所有通过 AuthService.login 方法进行的登录请求",
+  "fixSuggestions": [
+    "保持现有的登录裁决顺序，确保所有失败分支都有适当的记录和事件发送"
+  ],
+  "confidence": "HIGH",
+  "uncertainties": [],
+  "evidenceSummary": {
+    "submitted": 3,
+    "valid": 3,
+    "rejected": 0
+  },
+  "rejectedEvidence": [],
+  "warnings": [
+    "证据 auth-service/src/main/java/com/lin/authservice/service/AuthService.java:51-120 行范围内存在未解析调用边：toString(第 52 行)、randomUUID(第 52 行)、LoginOutcome(第 60 行)、getStatus(第 62 行)、isStillLocked(第 63 行)、isPwdExpired(第 64 行)、getFailedCount(第 65 行)、equals(第 67 行)、LoginOutcome(第 70 行)、equals(第 80 行)、LoginOutcome(第 82 行)、LoginOutcome(第 89 行)、LoginOutcome(第 95 行)、matches(第 98 行)、getPasswordHash(第 98 行)、LoginOutcome(第 104 行)、LoginOutcome(第 108 行)、toString(第 116 行)、randomUUID(第 116 行)、LoginOutcome(第 119 行)，不能作为确定调用关系依据",
+    "证据 auth-service/src/main/java/com/lin/authservice/service/AuthService.java:160-173 行范围内存在未解析调用边：equals(第 167 行)、toString(第 170 行)、randomUUID(第 170 行)，不能作为确定调用关系依据"
+  ],
+  "confidenceAdjusted": false,
+  "unresolvedEvidenceCount": 2
+}

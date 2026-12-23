@@ -1,0 +1,89 @@
+{
+  "problemRestatement": "调查 LoginEventSender 的默认配置与投递参数，包括接收地址、内部鉴权默认 key、轮询周期、批量大小、重试上限、连接/请求超时",
+  "rootCauseHypotheses": [
+    {
+      "hypothesis": "LoginEventSender 的所有配置参数都已在源码中明确定义，包括硬编码常量和 Spring 配置注入",
+      "confidence": "HIGH"
+    }
+  ],
+  "evidence": [
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+      "startLine": 41,
+      "endLine": 44,
+      "note": "批量大小和重试上限的硬编码常量定义：BATCH_SIZE=20，MAX_RETRY=10",
+      "callEdge": null,
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    },
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+      "startLine": 55,
+      "endLine": 61,
+      "note": "接收地址和内部鉴权密钥的配置注入：agent.event-url 默认 http://localhost:8081/api/events/login-failed，internal.api-key 默认 dev-internal-key",
+      "callEdge": null,
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    },
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+      "startLine": 67,
+      "endLine": 69,
+      "note": "HttpClient 连接超时配置：connectTimeout(Duration.ofSeconds(3))",
+      "callEdge": null,
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    },
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+      "startLine": 79,
+      "endLine": 79,
+      "note": "轮询周期配置：@Scheduled(fixedDelay = 5000, initialDelay = 5000)，即每5秒执行一次",
+      "callEdge": null,
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    },
+    {
+      "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+      "startLine": 109,
+      "endLine": 109,
+      "note": "请求超时配置：timeout(Duration.ofSeconds(5))",
+      "callEdge": null,
+      "unresolved": true,
+      "unresolvedCallEdges": [
+        {
+          "callLine": 109,
+          "calleeName": "ofSeconds"
+        }
+      ]
+    },
+    {
+      "file": "auth-service/src/main/resources/application.yml",
+      "startLine": 24,
+      "endLine": 25,
+      "note": "内部鉴权密钥的配置文件覆盖：internal.api-key: dev-internal-key",
+      "callEdge": null,
+      "unresolved": false,
+      "unresolvedCallEdges": []
+    }
+  ],
+  "impactScope": "这些配置参数直接影响登录失败事件的投递行为，包括批量处理效率、重试策略、网络超时处理和系统资源消耗",
+  "fixSuggestions": [
+    "如需修改接收地址，可通过配置文件设置 agent.event-url 参数",
+    "如需修改内部鉴权密钥，可通过配置文件设置 internal.api-key 参数",
+    "如需调整轮询周期、批量大小、重试上限等参数，需要修改 LoginEventSender.java 源码中的常量定义"
+  ],
+  "confidence": "HIGH",
+  "uncertainties": [],
+  "evidenceSummary": {
+    "submitted": 6,
+    "valid": 6,
+    "rejected": 0
+  },
+  "rejectedEvidence": [],
+  "warnings": [
+    "证据 auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java:109-109 行范围内存在未解析调用边：ofSeconds(第 109 行)，不能作为确定调用关系依据"
+  ],
+  "confidenceAdjusted": false,
+  "unresolvedEvidenceCount": 1
+}

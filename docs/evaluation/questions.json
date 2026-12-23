@@ -1,0 +1,418 @@
+{
+  "version": "1.0",
+  "title": "RepoPilot 调查 Agent 评测集（第 3 期）",
+  "createdAt": "2026-12-23",
+  "runConfig": {
+    "modelName": "glm-4-plus",
+    "maxSteps": 14,
+    "maxDurationSeconds": 120,
+    "pollIntervalSeconds": 3,
+    "questionTimeoutSeconds": 300,
+    "note": "默认 application.properties（repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-plus}, max-steps=14）；运行时不设置 BIGMODEL_MODEL，不传 --max-steps。"
+  },
+  "snapshots": {
+    "1": {
+      "repo": "spring-guides/gs-spring-boot",
+      "commit": "38a8f98…",
+      "indexJobId": 2,
+      "coverage": "54 files / 15 symbols / 25 call edges"
+    },
+    "4": {
+      "repo": "Linjia666/login-diagnosis-agent",
+      "commit": "2a423e4…",
+      "indexJobId": 4,
+      "coverage": "221 files / 1132 symbols / 3938 call edges"
+    },
+    "6": {
+      "repo": "Linjia666/repopilot（阶段 0/1 版本）",
+      "commit": "f116d2b…",
+      "indexJobId": 3,
+      "coverage": "71 files / 257 symbols / 972 call edges"
+    }
+  },
+  "scoring": {
+    "converged": "任务终态 status == CONCLUDED",
+    "evidenceHit": "report.evidence（通过校验的有效证据）中任一 file 等于该题 expectedFiles 之一；辅助记录行范围与 expectedEvidence.lineRanges 是否重叠、期望文件是否出现在 rejectedEvidence",
+    "semantic": "对每题 answerPoints 逐条人工打勾（covered）并引用报告原文（problemRestatement / rootCauseHypotheses[].hypothesis / evidence[].note）作为依据；fixSuggestions 仅辅助、不能单独作为根因覆盖依据；比例 = covered 要点数 / 要点总数；全对 = 100%，部分对 = (0,100%)，错 = 0；未收敛无报告单列为 NO_REPORT",
+    "comprehensivePass": "converged && evidenceHit && 全对",
+    "aggregates": {
+      "convergenceRate": "CONCLUDED 数 / 10",
+      "evidenceValidRate": "Σ report.evidenceSummary.valid / Σ report.evidenceSummary.submitted（仅 CONCLUDED 的报告）",
+      "evidenceHitRate10": "evidenceHit 题数 / 10（副口径：evidenceHit 题数 / CONCLUDED 题数）",
+      "semanticTiers10": "全对 / 部分对 / 错 / NO_REPORT 题目数（分母 10）；副口径：全对数 / CONCLUDED 题数",
+      "averages": "平均步数/轮数/工具数/耗时：有任务记录且字段非空的题（分母写明），副口径为 CONCLUDED 子集",
+      "failureCategories": "预算耗尽（BUDGET_EXCEEDED）、证据被剔（rejectedEvidence 含期望文件）、没定位（步骤未出现期望文件）、读了没读懂（步骤读到期望文件但要点未全覆盖）、其他失败（FAILED / CLIENT_TIMEOUT）、未运行（NOT_RUN）"
+    }
+  },
+  "pathCorrectionNote": "清单中 Q03/Q05 的 LoginEventSender.java 路径写作 src/main/java/com/lin/logindiagnosis/service/LoginEventSender.java；经快照 #4 实际文件核对，其路径为 auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java（package com.lin.authservice.service），questions.json 按实际路径记录。其余题目路径与行号核对一致。",
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "错误码/异常处理",
+      "difficulty": "难",
+      "snapshotId": 6,
+      "question": "为什么私有仓库和不存在的仓库在 RepoPilot 中都会返回 `NOT_FOUND`？`NOT_PUBLIC` 在什么情况下才会返回？",
+      "answerPoints": [
+        "`GitHubApiClient.fetchRepo` 请求 `GET /repos/{owner}/{name}`，仅当响应 JSON 的 `private=true` 才抛 `NOT_PUBLIC`（`GitHubApiClient.java:39-44`）。",
+        "`get()` 对 HTTP 状态统一映射，其中 404 无条件抛 `NOT_FOUND`，文案“仓库不存在或不可访问（未认证请求无法区分私有仓库与不存在仓库）”（`GitHubApiClient.java:101-111`）。",
+        "未认证访问私有仓库时 GitHub 返回 404（不暴露存在性或 private 字段），与不存在仓库走同一 404 分支，故同为 `NOT_FOUND`；`NOT_PUBLIC` 仅在 API 成功返回 `private=true`（如带可访问 token）时触发。",
+        "`CloneWorker` 在仓库记录不存在时抛 `NOT_FOUND`（`CloneWorker.java:72-75`），但在 catch 中被改为 `CLONE_FAILED`（`CloneWorker.java:158-163`），不是对外 API 返回 `NOT_FOUND` 的主因。"
+      ],
+      "expectedFiles": [
+        "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/repopilot/service/GitHubApiClient.java",
+          "lineRanges": [[39, 44], [101, 111]]
+        }
+      ],
+      "backupFiles": [
+        "src/main/java/com/lin/repopilot/service/CloneWorker.java"
+      ],
+      "backupEvidence": [
+        {
+          "file": "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+          "lineRanges": [[72, 75], [158, 163]]
+        }
+      ],
+      "passRule": "有效证据含 GitHubApiClient.java；语义按 4 点全中为全对。"
+    },
+    {
+      "id": "Q02",
+      "category": "错误码/异常处理",
+      "difficulty": "中",
+      "snapshotId": 4,
+      "question": "`auth-service` 的 `AuthService.login` 按什么顺序裁决登录？各失败分支对应哪些 `failReason`，哪些失败会写登录记录/发事件？",
+      "answerPoints": [
+        "顺序：查账号（无→`USER_NOT_FOUND`）→ LOCKED（仍锁定→`ACCOUNT_LOCKED`；到期则 `unlock` 清计数继续）→ DISABLED→`ACCOUNT_DISABLED` → 账号过期→`ACCOUNT_EXPIRED` → 密码过期→`PASSWORD_EXPIRED` → 密码比对（`AuthService.java:56-98`）。",
+        "DISABLED/账号过期/密码过期命中即拒，不校验密码、不累加 `failed_count`（`AuthService.java:78-96`）。",
+        "密码错误：`failedCount+1>=3` 时 `lock` 并记 `ACCOUNT_LOCKED`；否则 `updateFailedCount` 并记 `PASSWORD_WRONG`（`AuthService.java:98-109`）。",
+        "成功：清失败计数、插入 token、`recordAndEmit(success=true)` 不写事件（`AuthService.java:111-119`）。",
+        "`recordAndEmit` 每次尝试都写 `auth_login_record`；仅 `!success && failReason != \"TOKEN_INVALID\"` 才在同一事务写 `login_event_outbox` 的 `LOGIN_FAILED`（`AuthService.java:149-173`）；`TOKEN_INVALID` 仅留记录不发事件（`AuthService.java:136-138`）。"
+      ],
+      "expectedFiles": [
+        "auth-service/src/main/java/com/lin/authservice/service/AuthService.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+          "lineRanges": [[47, 173]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含 AuthService.java；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q03",
+      "category": "调用链/数据流",
+      "difficulty": "难",
+      "snapshotId": 4,
+      "question": "auth-service 一次登录失败后，事件如何跨服务传到 login-diagnosis 并触发自动处理？完整链路与跨模块连接方式？",
+      "answerPoints": [
+        "产生：`AuthService.recordAndEmit` 失败（除 `TOKEN_INVALID`）在同一事务 `outboxMapper.insertPending(..., \"LOGIN_FAILED\", ...)`（`AuthService.java:160-172`）。",
+        "投递：`LoginEventSender` 每 5 秒轮询 outbox（`@Scheduled(fixedDelay=5000, initialDelay=5000)`，每次 `selectPending(20)`），逐条 POST JSON 到 `agent.event-url`（默认 `http://localhost:8081/api/events/login-failed`），带 `X-Internal-Key`；2xx 标投递成功，失败计数，达 `MAX_RETRY=10` 置 `DEAD`（`LoginEventSender.java:41-61,79-133,199-205`）。",
+        "接收：`LoginEventController.receiveLoginFailed` 校验 `X-Internal-Key`（不符 403），校验 eventId/username/failReason（缺失 400），调用 `LoginEventService.receive`；冲突 409 `EVENT_CONFLICT`，重复/新建 200 `{received:true,duplicate:...}`（`LoginEventController.java:54-78`）。",
+        "落库去重：`LoginEventService.receive` 按 `event_id` 查重，比较 username/failReason/traceId，全同→DUPLICATE、任一不同→CONFLICT；新事件插入 `login_event`（`process_status='RECEIVED'`）后异步 `loginEventProcessor.submitProcess(eventId)`（`LoginEventService.java:51-76`；`LoginEventMapper.xml:55-62`）。",
+        "处理：`LoginEventProcessor.processOne` 同步加锁处理（建单/复用/忽略/失败），由 `eventAutoTaskExecutor` 异步执行（`LoginEventProcessor.java:41-46,97-105,139-217`）。"
+      ],
+      "expectedFiles": [
+        "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+        "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+        "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java",
+        "src/main/java/com/lin/logindiagnosis/service/LoginEventService.java",
+        "src/main/java/com/lin/logindiagnosis/service/LoginEventProcessor.java",
+        "src/main/resources/mapper/LoginEventMapper.xml"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+          "lineRanges": [[160, 172]]
+        },
+        {
+          "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "lineRanges": [[41, 61], [79, 133], [199, 205]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java",
+          "lineRanges": [[54, 78]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/service/LoginEventService.java",
+          "lineRanges": [[51, 76]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/service/LoginEventProcessor.java",
+          "lineRanges": [[41, 46], [97, 105], [139, 217]]
+        },
+        {
+          "file": "src/main/resources/mapper/LoginEventMapper.xml",
+          "lineRanges": [[55, 62]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q04",
+      "category": "调用链/数据流",
+      "difficulty": "中",
+      "snapshotId": 6,
+      "question": "从 `RepositoryService.createRepository` 出发，到克隆任务创建/复用与快照生成，流程是什么？何种情况不会真正克隆？",
+      "answerPoints": [
+        "`createRepository` 依次 `UrlValidator.parse` → `GitHubApiClient.fetchRepo` → `validateSize`（超 `max-size-mb` 抛 `REPO_TOO_LARGE`）→ `fetchLatestCommitSha`（`RepositoryService.java:56-60,189-195`）。",
+        "在 `repoLock` 内按 owner/name 查仓库，没有则插入（DuplicateKey 时回查），随后 `refreshMetadataAndStartJob` 更新元数据并 `startOrReuseJob(repo, sha)`（`RepositoryService.java:61-82,106-113`）。",
+        "先查同仓库 `PENDING/CLONING` 活跃克隆任务（`findActiveByRepositoryId`），有则直接复用返回（`RepositoryService.java:152-156`；`CloneJobMapper.java:20-22`）。",
+        "再查 `(repository_id, sha)` 已有快照，存在则新建一个直接 `SUCCESS` 的 job 绑定该 `snapshot_id` 并返回，不 clone（`RepositoryService.java:157-165`）。",
+        "否则插入 `PENDING` job 并提交 `cloneJobExecutor.execute(() -> cloneWorker.runJob(jobId))`；队列满（`RejectedExecutionException`）立即 `markFailed` 返回 `FAILED`（`RepositoryService.java:166-178`）。克隆完成后若同 sha 快照已存在，也会删新工作区并复用已有快照（`CloneWorker.java:132-137`）。"
+      ],
+      "expectedFiles": [
+        "src/main/java/com/lin/repopilot/service/RepositoryService.java",
+        "src/main/java/com/lin/repopilot/service/GitHubApiClient.java",
+        "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+        "src/main/java/com/lin/repopilot/mapper/CloneJobMapper.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/repopilot/service/RepositoryService.java",
+          "lineRanges": [[56, 82], [106, 113], [152, 178], [189, 195]]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/mapper/CloneJobMapper.java",
+          "lineRanges": [[20, 22]]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+          "lineRanges": [[132, 137]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q05",
+      "category": "配置与默认值",
+      "difficulty": "易",
+      "snapshotId": 4,
+      "question": "`LoginEventSender` 的默认配置与投递参数是什么？（接收地址、内部鉴权默认 key、轮询周期、批量大小、重试上限、连接/请求超时）",
+      "answerPoints": [
+        "`agent.event-url` 默认 `http://localhost:8081/api/events/login-failed`（`LoginEventSender.java:56`）；`internal.api-key` 默认 `dev-internal-key`（:60），请求头 `X-Internal-Key`（:111）。",
+        "每 5 秒跑一轮（`fixedDelay=5000, initialDelay=5000`），每轮最多取 `BATCH_SIZE=20` 条（:41,:79-88）。",
+        "重试上限 `MAX_RETRY=10`：达到 10 次置 `DEAD`，否则保持 `PENDING`（:44,:199-205）。",
+        "HttpClient 连接超时 3 秒（:67-69），单次请求超时 5 秒（:107-113）。",
+        "2xx 视为成功（含 `duplicate:true`）；非 2xx 记 HTTP 状态 + 响应体前 200 字符，异常记目标地址与异常链描述；`last_error` 截断 500（:119-133,:188-197,:234-239）。"
+      ],
+      "expectedFiles": [
+        "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "lineRanges": [[41, 69], [79, 133], [199, 205]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含 LoginEventSender.java；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q06",
+      "category": "配置与默认值",
+      "difficulty": "易",
+      "snapshotId": 1,
+      "question": "`gs-spring-boot` 的 `complete` 模块使用哪些构建配置与依赖？启动与访问 `/` 发生什么？测试如何验证？",
+      "answerPoints": [
+        "父 POM 为 `spring-boot-starter-parent:4.0.10`，`java.version=17`（`complete/pom.xml:5-17`）。",
+        "依赖：`spring-boot-starter-webmvc`、`spring-boot-starter-actuator`、test 范围 `spring-boot-starter-webmvc-test`；使用 `spring-boot-maven-plugin`（`complete/pom.xml:19-47`）。",
+        "`Application` 为 `@SpringBootApplication`，main 调 `SpringApplication.run`；`CommandLineRunner` 取得全部 bean definition names、`Arrays.sort` 后逐行打印（`complete/src/main/java/com/example/springboot/Application.java:11-31`）。",
+        "`HelloController` 为 `@RestController`，`@GetMapping(\"/\")` 返回 `\"Greetings from Spring Boot!\"`（`complete/src/main/java/com/example/springboot/HelloController.java:6-13`）。",
+        "测试：`HelloControllerTest` 用 `@SpringBootTest`+`@AutoConfigureMockMvc` 对 `/` GET 断言 200 与固定响应体（`HelloControllerTest.java:16-28`）；`HelloControllerIntegrationTest` 用随机端口+`RestTestClient` 断言 GET `/` 响应体相同（`HelloControllerIntegrationTest.java:10-22`）。"
+      ],
+      "expectedFiles": [
+        "complete/pom.xml",
+        "complete/src/main/java/com/example/springboot/Application.java",
+        "complete/src/main/java/com/example/springboot/HelloController.java",
+        "complete/src/test/java/com/example/springboot/HelloControllerTest.java",
+        "complete/src/test/java/com/example/springboot/HelloControllerIntegrationTest.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "complete/pom.xml",
+          "lineRanges": [[5, 47]]
+        },
+        {
+          "file": "complete/src/main/java/com/example/springboot/Application.java",
+          "lineRanges": [[11, 31]]
+        },
+        {
+          "file": "complete/src/main/java/com/example/springboot/HelloController.java",
+          "lineRanges": [[6, 13]]
+        },
+        {
+          "file": "complete/src/test/java/com/example/springboot/HelloControllerTest.java",
+          "lineRanges": [[16, 28]]
+        },
+        {
+          "file": "complete/src/test/java/com/example/springboot/HelloControllerIntegrationTest.java",
+          "lineRanges": [[10, 22]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q07",
+      "category": "安全边界",
+      "difficulty": "中",
+      "snapshotId": 6,
+      "question": "快照 #6 中敏感文件如何识别？`.env.example`/`.env.sample` 是否会被标为敏感？规则在树遍历哪个环节生效？",
+      "answerPoints": [
+        "`SensitiveRules.isSensitive(fileName)` 先把文件名转小写（`Locale.ROOT`）再判断（`SensitiveRules.java:10-14`）。",
+        "例外：`.env.example`/`.env.sample` 返回 false（:15-17）；`.env` 或以 `.env.` 开头返回 true（:18-20）。",
+        "后缀 `.pem/.key/.p12/.pfx/.jks/.ppk/.keystore` 为敏感（:21-25）；前缀 `id_rsa/id_dsa/id_ecdsa/id_ed25519` 为敏感（:26-29）。",
+        "精确名 `.git-credentials`/`.netrc`/`.htpasswd` 为敏感（:30）。",
+        "`GitTreeInspector.list` 遍历 Git tree 时对 `SYMLINK` 与普通 `FILE` 用 `SensitiveRules.isSensitive(name)` 填 `TreeEntry.sensitive`；`DIR`/`SUBMODULE` 固定 false（`GitTreeInspector.java:67-78`）；此阶段仅标记、不读内容。"
+      ],
+      "expectedFiles": [
+        "src/main/java/com/lin/repopilot/service/SensitiveRules.java",
+        "src/main/java/com/lin/repopilot/service/GitTreeInspector.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/repopilot/service/SensitiveRules.java",
+          "lineRanges": [[10, 31]]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/service/GitTreeInspector.java",
+          "lineRanges": [[67, 78]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q08",
+      "category": "安全边界",
+      "difficulty": "中",
+      "snapshotId": 4,
+      "question": "login-diagnosis 控制台 `/api/**` 的鉴权拦截规则是什么？（白名单、未登录、未标注角色、角色不足、审计与上下文清理）",
+      "answerPoints": [
+        "`ConsoleWebConfig` 将拦截器挂到 `/api/**`，放行白名单 `/api/health`、`/api/console/login`、`/api/console/auth/probe`、`/api/events/login-failed`、`/api/events/reprocess`（`ConsoleWebConfig.java:19-27`）。",
+        "`OPTIONS` 直接放行（`ConsoleAuthInterceptor.java:34-37`）；其余从 `Authorization: Bearer <token>` 取 token 校验，失败清 ThreadLocal 返回 401 `{\"error\":\"CONSOLE_UNAUTHORIZED\",...}`（:38-48,:100-105）。",
+        "非 `HandlerMethod`（静态资源等）已认证即放行；方法/类上没有 `@RequireRole` 的接口一律 403 拒绝（“接口未配置访问角色，已拒绝访问”）（:50-62）。",
+        "角色 `OBSERVER(1)<OPERATOR(2)<ADMIN(3)`，`principal.role().atLeast(required)` 不足则 403 `FORBIDDEN`，文案含当前角色与所需角色（:63-67,:84-98；`ConsoleRole.java:4-18`）。",
+        "403 前写 `ACCESS_DENIED` 审计（含 method/path/required_role/actual_role），`finally` 清 ThreadLocal；`afterCompletion` 与异步 `afterConcurrentHandlingStarted` 都清理上下文（:73-98）。"
+      ],
+      "expectedFiles": [
+        "src/main/java/com/lin/logindiagnosis/console/ConsoleAuthInterceptor.java",
+        "src/main/java/com/lin/logindiagnosis/console/ConsoleWebConfig.java",
+        "src/main/java/com/lin/logindiagnosis/console/ConsoleRole.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/console/ConsoleAuthInterceptor.java",
+          "lineRanges": [[34, 105]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/console/ConsoleWebConfig.java",
+          "lineRanges": [[19, 27]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/console/ConsoleRole.java",
+          "lineRanges": [[4, 18]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q09",
+      "category": "状态机",
+      "difficulty": "中难",
+      "snapshotId": 4,
+      "question": "`login_event.process_status` 有哪些状态与流转？什么情况建单/忽略/失败/跳过？防风暴与重处理如何处理？",
+      "answerPoints": [
+        "状态：`RECEIVED`、`TASK_CREATED`、`IGNORED`、`CREATE_FAILED`（`LoginEventService.java:28-31`）；插入 SQL 固定写 `RECEIVED`（`LoginEventMapper.xml:55-62`）。",
+        "`processOne` 先重新查库；已挂 `task_id` 或状态不在 `RECEIVED/CREATE_FAILED` 直接 `SKIPPED`（幂等）（`LoginEventProcessor.java:139-151`）。",
+        "`IGNORE_REASONS={PASSWORD_WRONG,USER_NOT_FOUND,ACCOUNT_DISABLED,ACCOUNT_EXPIRED}`→`IGNORED`；规则外 failReason 也置 `IGNORED` 并告警（:41-46,:158-170；`LoginEventMapper.xml:154-160`）。",
+        "`TASK_REASONS={ACCOUNT_LOCKED,TOKEN_EXPIRED,PASSWORD_EXPIRED}`：先 `selectActiveTaskId(username, failReason)` 查同 username+fail_reason 且任务状态不在 `CONCLUDED/BUDGET_EXCEEDED` 的未完结任务，有则复用并 `TASK_CREATED`；否则 `taskService.createTaskWithPlan(\"system\", ...)` 新建并 `markTaskCreated`（PLAYBOOK 计划才异步执行）；异常 `markCreateFailed` 置 `CREATE_FAILED`（:41-46,:172-215；`LoginEventMapper.xml:131-169`）。",
+        "启动扫描与 `/api/events/reprocess` 共用 `reprocessPending`：取 `process_status IN ('RECEIVED','CREATE_FAILED') AND task_id IS NULL`（最多 500 条）逐条处理；单条人工重处理需 `OPERATOR`，`RECEIVED` 未满 5 分钟提前拒绝 409 `REPROCESS_TOO_EARLY`（`LoginEventProcessor.java:81-133`；`LoginEventMapper.xml:119-127`；`LoginEventController.java:118-131`）。"
+      ],
+      "expectedFiles": [
+        "src/main/java/com/lin/logindiagnosis/service/LoginEventProcessor.java",
+        "src/main/resources/mapper/LoginEventMapper.xml",
+        "src/main/java/com/lin/logindiagnosis/service/LoginEventService.java",
+        "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/service/LoginEventService.java",
+          "lineRanges": [[28, 31], [51, 76]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/service/LoginEventProcessor.java",
+          "lineRanges": [[41, 46], [139, 217]]
+        },
+        {
+          "file": "src/main/resources/mapper/LoginEventMapper.xml",
+          "lineRanges": [[55, 62], [119, 169]]
+        },
+        {
+          "file": "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java",
+          "lineRanges": [[118, 131]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 5 点全中为全对。"
+    },
+    {
+      "id": "Q10",
+      "category": "状态机",
+      "difficulty": "中",
+      "snapshotId": 6,
+      "question": "快照 #6 中 `clone_job` 状态有哪些、如何流转？启动恢复如何处理未完成克隆？",
+      "answerPoints": [
+        "状态：`PENDING`、`CLONING`、`SUCCESS`、`FAILED`；活跃任务定义为状态 `IN ('PENDING','CLONING')`（`CloneJobMapper.java:20-22`；`RepositoryService.java:152-156`）。",
+        "创建插入 `PENDING`，队列满时立即 `markFailed`→`FAILED`（`RepositoryService.java:166-178`）。",
+        "`CloneWorker.runJob` 仅状态为 `PENDING` 才继续；`markCloning` 以 `WHERE status='PENDING'` 原子抢占，影响 0 行则退出（`CloneWorker.java:60-67`；`CloneJobMapper.java:27-28`）。",
+        "成功 `markSuccess`：置 `SUCCESS`、写 `snapshot_id`、清 error 字段、补 `started_at/finished_at`；克隆后发现同仓库同 sha 快照已存在也直接 `markSuccess` 复用（`CloneJobMapper.java:30-33`；`CloneWorker.java:132-137,157`）。",
+        "失败走 `fail`：清理工作区、`sanitize` 消息、`markFailed` 置 `FAILED` 写 error_code/error_message/finished_at；`CloneWorker` 会把 `NOT_FOUND` 改记为 `CLONE_FAILED`（`CloneWorker.java:158-170,272-283`；`CloneJobMapper.java:39-42`）。",
+        "启动恢复：`StartupRecovery.run` 调 `failStaleJobs(\"服务重启导致任务中断，未完成的克隆已作废\")` 把全部 `PENDING/CLONING` 改 `FAILED`+`CLONE_FAILED`，并清理无引用工作区（`StartupRecovery.java:33-44`；`CloneJobMapper.java:35-37`）。"
+      ],
+      "expectedFiles": [
+        "src/main/java/com/lin/repopilot/mapper/CloneJobMapper.java",
+        "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+        "src/main/java/com/lin/repopilot/service/StartupRecovery.java",
+        "src/main/java/com/lin/repopilot/service/RepositoryService.java"
+      ],
+      "expectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/repopilot/mapper/CloneJobMapper.java",
+          "lineRanges": [[20, 42]]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+          "lineRanges": [[60, 67], [132, 137], [158, 170], [272, 283]]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/service/StartupRecovery.java",
+          "lineRanges": [[33, 44]]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/service/RepositoryService.java",
+          "lineRanges": [[152, 178]]
+        }
+      ],
+      "backupFiles": [],
+      "backupEvidence": [],
+      "passRule": "有效证据含任一期望文件即证据命中（辅助记录命中文件数）；语义按 6 点全中为全对。"
+    }
+  ]
+}

@@ -1,0 +1,368 @@
+{
+  "runId": "20261223-134536",
+  "scoredAt": "2026-12-23T13:49:52+08:00",
+  "scorer": "assistant-manual",
+  "rules": "逐条对照 questions.json 的 answerPoints 人工打勾；covered=true 必须附报告原文 quote（来源限 problemRestatement / rootCauseHypotheses[].hypothesis / evidence[].note）；一条要点中的关键事实须全部在报告中出现才计 covered；fixSuggestions 仅作辅助，不计覆盖；未收敛无报告一律不评分（NO_REPORT）。",
+  "questions": {
+    "Q01": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 32：14 轮 / 42 步耗尽预算（max-steps=14），无报告。轨迹：9 次 search_code_content（NOT_FOUND、NOT_PUBLIC、私有仓库、不存在、认证、Token、未认证、403、fetchRepo）+ 5 次 get_source：GitHubApiClient.java 100-120、35-50、80-100（已实际读到 NOT_PUBLIC 的 39-44 行与 404 的 109-111 行）、AppProperties.java 30-42、RepositoryService.java 50-70。关键证据已读入但未在预算内收敛出结论。"
+    },
+    "Q02": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：报告仅笼统称“按顺序检查账号存在性、锁定状态、禁用状态、过期状态、密码正确性，每个分支都有明确的 failReason 和返回值”（evidence[0].note），未给出题目要求的具体 failReason 映射（USER_NOT_FOUND/ACCOUNT_LOCKED/ACCOUNT_DISABLED/ACCOUNT_EXPIRED/PASSWORD_EXPIRED），也未提及 LOCKED 到期 unlock 清计数后继续。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：报告未提及 DISABLED/账号过期/密码过期命中即拒、不校验密码、不累加 failed_count。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：报告未提及密码错误分支（failedCount+1>=3 时 lock 并记 ACCOUNT_LOCKED；否则 updateFailedCount 并记 PASSWORD_WRONG）。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：报告未提及成功分支（清失败计数、插入 token、recordAndEmit(success=true) 不发事件）。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未完全覆盖：evidence[1].note 写明“recordAndEmit 方法确保所有登录失败都会写入记录，且除 TOKEN_INVALID 外的所有失败都会发送 LOGIN_FAILED 事件”，但缺少“每次尝试（含成功）都写 auth_login_record”“同一事务写 login_event_outbox”“TOKEN_INVALID 仅留记录不发事件”的完整表述；按要点全部关键事实须出现的口径记未覆盖。"
+        }
+      ],
+      "failureCategory": "读了没读懂",
+      "failureNotes": "task 33：CONCLUDED（10 轮 / 29 步 / 9 工具，13667ms），证据命中（AuthService.java 51-120、160-173 有效，3/3 submitted valid）。步骤 #11 读取 AuthService.java 50-120（结果截断至 105 行）、#14 补读 106-120、#20 读取 160-173、#23/#26 读 LoginOutcome/Account：login 裁决源码已完整进入上下文；但最终报告只写出笼统概述（“按顺序裁决、每个分支有 failReason”），未列出任何 failReason 名称、3 次错密锁定、成功分支、事务/outbox 细节，要点覆盖 0/5。属已读到源码却未在报告中复述关键事实。"
+    },
+    "Q03": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 34：14 轮 / 42 步耗尽预算，无报告。轨迹：已 get_source 读取 LoginEventSender.java 1-240（5 段：#17-#30）与 LoginEventController.java 1-102（请求 1-60 / 56-110 两段，结果分别截断到 55 / 102 行；#35-#39；关键 54-78 已覆盖），并 search_code_content 检索 login-diagnosis、auth-service、login failure(0 命中)、登录失败、LoginEventSender、login-failed、LoginEventProcessor。预算结束时尚未读取 AuthService.recordAndEmit、LoginEventService.receive、LoginEventProcessor.processOne 与 LoginEventMapper.xml，跨服务链路未收敛。"
+    },
+    "Q04": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 35：14 轮 / 42 步耗尽预算，无报告。轨迹：读取 RepositoryService.java 56-200（#5-#15，4 段）与 CloneWorker.java 1-308（#20-#36，6 段，含重叠分段读取），另 search_keyword CloneWorker、search_code_content SnapshotMapper、get_source SnapshotMapper 1-31；GitHubApiClient.java 与 CloneJobMapper.java 未读取。已读到 createRepository→startOrReuseJob→CloneWorker 的主体代码，但未在预算内输出结论。"
+    },
+    "Q05": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未完全覆盖：evidence[1].note 给出 agent.event-url 默认 http://localhost:8081/api/events/login-failed、internal.api-key 默认 dev-internal-key，但未提及请求头 X-Internal-Key（LoginEventSender.java:111）；按要点全部关键事实须出现的口径记未覆盖。"
+        },
+        {
+          "covered": true,
+          "sourceField": "evidence.note",
+          "quote": "轮询周期配置：@Scheduled(fixedDelay = 5000, initialDelay = 5000)，即每5秒执行一次",
+          "reason": "轮询周期 fixedDelay/initialDelay=5000 见 evidence[3].note 原文引用；批量大小 BATCH_SIZE=20 见 evidence[0].note 原文“批量大小和重试上限的硬编码常量定义：BATCH_SIZE=20，MAX_RETRY=10”。两项均有报告原文依据。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未完全覆盖：evidence[0].note 只写出 MAX_RETRY=10，未说明达到 10 次置 DEAD、否则保持 PENDING 的回写流转（LoginEventSender.java:199-205）。"
+        },
+        {
+          "covered": true,
+          "sourceField": "evidence.note",
+          "quote": "HttpClient 连接超时配置：connectTimeout(Duration.ofSeconds(3))",
+          "reason": "连接超时 3 秒见 evidence[2].note 原文引用；单次请求超时 5 秒见 evidence[4].note 原文“请求超时配置：timeout(Duration.ofSeconds(5))”。两项均有报告原文依据。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：报告完全未涉及 2xx 成功判定（含 duplicate:true）、非 2xx 记录 HTTP 状态+响应体前 200 字符、异常记录目标地址与异常链描述、last_error 截断 500 等投递结果处理（LoginEventSender.java:119-133,188-197,234-239）。"
+        }
+      ],
+      "failureCategory": "读了没读懂",
+      "failureNotes": "task 36：CONCLUDED（12 轮 / 35 步 / 11 工具，22653ms），证据命中（LoginEventSender.java 41-44、55-61、67-69、79、109 及 application.yml 24-25 全部有效，6/6）。步骤 #5-#17 分 5 段读完 LoginEventSender.java 1-240，#29 读 application.yml。默认 URL、默认 key、轮询、批量、两个超时答对；漏掉请求头 X-Internal-Key、MAX_RETRY=10 的 DEAD/PENDING 流转、以及非 2xx/异常/截断等投递失败处理，要点覆盖 2/5。"
+    },
+    "Q06": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 37：14 轮 / 42 步耗尽预算，无报告。轨迹：2 次 search_keyword（#2、#5）后，连续 5 次 get_source（#8 读 complete/pom.xml 1-50、#11 Application.java 1-33、#14 HelloController.java 1-14、#17 HelloControllerTest.java 1-29、#20 HelloControllerIntegrationTest.java 1-23；至总第 7 次工具调用读完）读完全部期望文件；随后 #26 search_code_content 'application.properties' 命中 0（工具只搜 Java）、#29 list_files(complete/src/main/resources) 返回 NOT_FOUND、#32/#35/#38/#41 逐层 list_files 空耗轮数直到预算耗尽。属预算耗尽（前期已定位全部目标却未收敛）。"
+    },
+    "Q07": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 38：14 轮 / 42 步耗尽预算，无报告。轨迹：search_keyword sensitive/env、search_code_content '.env'（1 次）与 'sensitive' 手动翻 6 页（size=4-5，共 26 条命中）、search_keyword GitTreeInspector；get_source 读取 SensitiveRules.java 1-32（#29）、SensitiveRulesTest.java 1-31（#35）、GitTreeInspector.java 1-60（#41）；#32 get_source 工具参数畸形（endLine 值混入 <arg_value>110</arg_value>）返回 INVALID_PARAMETER。未读到 GitTreeInspector 67-78 即耗尽预算。"
+    },
+    "Q08": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "其他失败",
+      "failureNotes": "task 39：8 轮 / 24 步 / 8 工具后模型调用失败——业务错误 1113“余额不足或无可用资源包,请充值。”，任务 FAILED / LLM_ERROR，无报告。轨迹：search_code_content 检索 /api/**、白名单、RequireRole、Authorization、X-Internal-Key；get_source 读取 ConsoleAuthInterceptor.java 1-59（#14）、60-116（#17）与 ConsoleWebConfig.java 1-29（#20）。关键实现已读入，未及产出报告即被外部账户余额中止（非推理或工具故障）。"
+    },
+    "Q09": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "其他失败",
+      "failureNotes": "task 40：创建后首轮 LLM 调用即失败（业务错误 1113 余额不足），0 步 / 0 轮 / 0 工具 / 113ms，FAILED / LLM_ERROR；未执行任何调查步骤。"
+    },
+    "Q10": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+        }
+      ],
+      "failureCategory": "其他失败",
+      "failureNotes": "task 41：创建后首轮 LLM 调用即失败（业务错误 1113 余额不足），0 步 / 0 轮 / 0 工具 / 101ms，FAILED / LLM_ERROR；未执行任何调查步骤。"
+    }
+  }
+}

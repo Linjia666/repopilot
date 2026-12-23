@@ -1,0 +1,96 @@
+{
+  "runId": "20261223-143034",
+  "startedAt": "2026-12-23T14:30:34+08:00",
+  "finishedAt": "2026-12-23T14:30:37+08:00",
+  "baseUrl": "http://localhost:8083",
+  "questionsFile": "docs\\evaluation\\questions.json",
+  "questionFilter": [
+    "Q01"
+  ],
+  "expectedConfig": {
+    "modelName": "glm-4.7-flash",
+    "maxSteps": 14,
+    "overriddenByCli": true
+  },
+  "questionTimeoutSeconds": 300,
+  "pollIntervalSeconds": 3,
+  "precheck": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "backend_reachable",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "GET /api/repositories"
+      },
+      {
+        "name": "snapshot_6_index_ready",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "status=SUCCESS, latestSuccessJobId=3"
+      },
+      {
+        "name": "snapshot_6_no_active_investigation",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "active=[]"
+      }
+    ]
+  },
+  "configCheck": {
+    "checkedOn": "Q01",
+    "expected": {
+      "modelName": "glm-4.7-flash",
+      "maxSteps": 14
+    },
+    "actual": {
+      "modelName": "glm-4.7-flash",
+      "maxSteps": 14,
+      "maxDurationSeconds": 120,
+      "indexJobId": 3
+    },
+    "ok": true
+  },
+  "aborted": false,
+  "abortReason": null,
+  "abortedAtQuestionId": null,
+  "completedAll": true,
+  "questions": [
+    {
+      "id": "Q01",
+      "snapshotId": 6,
+      "taskId": 43,
+      "createHttpStatus": 202,
+      "files": {
+        "create": "q01-create.json",
+        "detail": "q01-detail-raw.json",
+        "report": "q01-report.json",
+        "steps": "q01-steps.json"
+      },
+      "modelName": "glm-4.7-flash",
+      "maxSteps": 14,
+      "maxDurationSeconds": 120,
+      "status": "FAILED",
+      "serverStatus": "FAILED",
+      "httpDetailStatus": 200,
+      "indexJobId": 3,
+      "stepCount": 0,
+      "llmRounds": 0,
+      "toolCallCount": 0,
+      "duplicateCallCount": 0,
+      "durationMs": 135,
+      "errorCode": "LLM_ERROR",
+      "errorMessage": "模型调用失败：{\"error\":{\"code\":\"1305\",\"message\":\"该模型当前访问量过大，请您稍后再试\"}}",
+      "reportPresent": false,
+      "evidenceSummary": null,
+      "warnings": null,
+      "rejectedEvidence": [],
+      "confidence": null,
+      "confidenceAdjusted": null,
+      "unresolvedEvidenceCount": null,
+      "clientElapsedMs": 3083,
+      "pollCount": 2,
+      "stepsFetchError": null
+    }
+  ]
+}

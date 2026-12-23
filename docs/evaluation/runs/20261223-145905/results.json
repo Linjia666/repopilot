@@ -1,0 +1,119 @@
+{
+  "runId": "20261223-145905",
+  "startedAt": "2026-12-23T14:59:05+08:00",
+  "finishedAt": "2026-12-23T14:59:48+08:00",
+  "baseUrl": "http://localhost:8083",
+  "questionsFile": "docs\\evaluation\\questions.json",
+  "questionFilter": [
+    "Q01"
+  ],
+  "expectedConfig": {
+    "modelName": "glm-4-flash",
+    "maxSteps": 3,
+    "overriddenByCli": true
+  },
+  "questionTimeoutSeconds": 300,
+  "pollIntervalSeconds": 3,
+  "precheck": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "backend_reachable",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "GET /api/repositories"
+      },
+      {
+        "name": "snapshot_6_index_ready",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "status=SUCCESS, latestSuccessJobId=3"
+      },
+      {
+        "name": "snapshot_6_no_active_investigation",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "active=[]"
+      }
+    ]
+  },
+  "configCheck": {
+    "checkedOn": "Q01",
+    "expected": {
+      "modelName": "glm-4-flash",
+      "maxSteps": 3
+    },
+    "actual": {
+      "modelName": "glm-4-flash",
+      "maxSteps": 3,
+      "maxDurationSeconds": 120,
+      "indexJobId": 3
+    },
+    "ok": true
+  },
+  "aborted": false,
+  "abortReason": null,
+  "abortedAtQuestionId": null,
+  "completedAll": true,
+  "questions": [
+    {
+      "id": "Q01",
+      "snapshotId": 6,
+      "taskId": 44,
+      "createHttpStatus": 202,
+      "files": {
+        "create": "q01-create.json",
+        "detail": "q01-detail-raw.json",
+        "report": "q01-report.json",
+        "steps": "q01-steps.json"
+      },
+      "modelName": "glm-4-flash",
+      "maxSteps": 3,
+      "maxDurationSeconds": 120,
+      "status": "CONCLUDED",
+      "serverStatus": "CONCLUDED",
+      "httpDetailStatus": 200,
+      "indexJobId": 3,
+      "stepCount": 8,
+      "llmRounds": 3,
+      "toolCallCount": 2,
+      "duplicateCallCount": 0,
+      "durationMs": 41101,
+      "errorCode": null,
+      "errorMessage": null,
+      "reportPresent": true,
+      "evidenceSummary": {
+        "submitted": 4,
+        "valid": 2,
+        "rejected": 2
+      },
+      "warnings": [
+        "证据 src/main/java/com/lin/repopilot/service/GitHubApiClient.java:40-43 行范围内还存在未解析调用边：asBoolean(第 41 行)、path(第 41 行)，不能作为确定调用关系依据"
+      ],
+      "rejectedEvidence": [
+        {
+          "file": "src/main/java/com/lin/repopilot/common/ErrorCode.java",
+          "startLine": 6,
+          "endLine": 6,
+          "reasons": [
+            "引用的调用边不存在（callLine=43，callee=BizException）"
+          ]
+        },
+        {
+          "file": "src/main/java/com/lin/repopilot/common/GlobalExceptionHandler.java",
+          "startLine": 31,
+          "endLine": 31,
+          "reasons": [
+            "引用的调用边不存在（callLine=31，callee=ResponseEntity）"
+          ]
+        }
+      ],
+      "confidence": "MEDIUM",
+      "confidenceAdjusted": false,
+      "unresolvedEvidenceCount": 1,
+      "clientElapsedMs": 42470,
+      "pollCount": 15,
+      "stepsFetchError": null
+    }
+  ]
+}

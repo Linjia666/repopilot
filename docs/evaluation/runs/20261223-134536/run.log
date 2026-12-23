@@ -1,0 +1,34 @@
+[2026-12-23T13:45:36+08:00] runId=20261223-134536 baseUrl=http://localhost:8083 questions=10 期望 modelName=glm-4-plus maxSteps=14
+[2026-12-23T13:45:36+08:00] 前置检查通过：backend_reachable=GET /api/repositories; snapshot_1_index_ready=status=SUCCESS, latestSuccessJobId=2; snapshot_4_index_ready=status=SUCCESS, latestSuccessJobId=4; snapshot_6_index_ready=status=SUCCESS, latestSuccessJobId=3; snapshot_1_no_active_investigation=active=[]; snapshot_4_no_active_investigation=active=[]; snapshot_6_no_active_investigation=active=[]
+[2026-12-23T13:45:36+08:00] Q01 创建任务 snapshotId=6 category=错误码/异常处理 difficulty=难
+[2026-12-23T13:45:36+08:00] Q01 已创建 taskId=32 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:45:36+08:00] 首题配置校验：通过 actual={'modelName': 'glm-4-plus', 'maxSteps': 14, 'maxDurationSeconds': 120, 'indexJobId': 3}
+[2026-12-23T13:45:55+08:00] Q01 结束 taskId=32 status=BUDGET_EXCEEDED serverStatus=BUDGET_EXCEEDED steps=42 rounds=14 tools=14 duplicate=0 durationMs=17479 errorCode=BUDGET_EXCEEDED evidenceSummary=None clientElapsedMs=18338 polls=7
+[2026-12-23T13:45:55+08:00] Q02 创建任务 snapshotId=4 category=错误码/异常处理 difficulty=中
+[2026-12-23T13:45:55+08:00] Q02 已创建 taskId=33 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:46:10+08:00] Q02 结束 taskId=33 status=CONCLUDED serverStatus=CONCLUDED steps=29 rounds=10 tools=9 duplicate=0 durationMs=13667 errorCode=None evidenceSummary={'submitted': 3, 'valid': 3, 'rejected': 0} clientElapsedMs=15202 polls=6
+[2026-12-23T13:46:10+08:00] Q03 创建任务 snapshotId=4 category=调用链/数据流 difficulty=难
+[2026-12-23T13:46:10+08:00] Q03 已创建 taskId=34 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:46:37+08:00] Q03 结束 taskId=34 status=BUDGET_EXCEEDED serverStatus=BUDGET_EXCEEDED steps=42 rounds=14 tools=14 duplicate=0 durationMs=25471 errorCode=BUDGET_EXCEEDED evidenceSummary=None clientElapsedMs=27249 polls=10
+[2026-12-23T13:46:37+08:00] Q04 创建任务 snapshotId=6 category=调用链/数据流 difficulty=中
+[2026-12-23T13:46:37+08:00] Q04 已创建 taskId=35 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:46:55+08:00] Q04 结束 taskId=35 status=BUDGET_EXCEEDED serverStatus=BUDGET_EXCEEDED steps=42 rounds=14 tools=14 duplicate=0 durationMs=15256 errorCode=BUDGET_EXCEEDED evidenceSummary=None clientElapsedMs=18164 polls=7
+[2026-12-23T13:46:55+08:00] Q05 创建任务 snapshotId=4 category=配置与默认值 difficulty=易
+[2026-12-23T13:46:55+08:00] Q05 已创建 taskId=36 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:47:19+08:00] Q05 结束 taskId=36 status=CONCLUDED serverStatus=CONCLUDED steps=35 rounds=12 tools=11 duplicate=0 durationMs=22653 errorCode=None evidenceSummary={'submitted': 6, 'valid': 6, 'rejected': 0} clientElapsedMs=24185 polls=9
+[2026-12-23T13:47:19+08:00] Q06 创建任务 snapshotId=1 category=配置与默认值 difficulty=易
+[2026-12-23T13:47:19+08:00] Q06 已创建 taskId=37 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:47:32+08:00] Q06 结束 taskId=37 status=BUDGET_EXCEEDED serverStatus=BUDGET_EXCEEDED steps=42 rounds=14 tools=14 duplicate=0 durationMs=9891 errorCode=BUDGET_EXCEEDED evidenceSummary=None clientElapsedMs=12133 polls=5
+[2026-12-23T13:47:32+08:00] Q07 创建任务 snapshotId=6 category=安全边界 difficulty=中
+[2026-12-23T13:47:32+08:00] Q07 已创建 taskId=38 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:47:50+08:00] Q07 结束 taskId=38 status=BUDGET_EXCEEDED serverStatus=BUDGET_EXCEEDED steps=42 rounds=14 tools=13 duplicate=0 durationMs=15205 errorCode=BUDGET_EXCEEDED evidenceSummary=None clientElapsedMs=18211 polls=7
+[2026-12-23T13:47:50+08:00] Q08 创建任务 snapshotId=4 category=安全边界 difficulty=中
+[2026-12-23T13:47:50+08:00] Q08 已创建 taskId=39 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:48:08+08:00] Q08 结束 taskId=39 status=FAILED serverStatus=FAILED steps=24 rounds=8 tools=8 duplicate=0 durationMs=16297 errorCode=LLM_ERROR evidenceSummary=None clientElapsedMs=18142 polls=7
+[2026-12-23T13:48:08+08:00] Q09 创建任务 snapshotId=4 category=状态机 difficulty=中难
+[2026-12-23T13:48:08+08:00] Q09 已创建 taskId=40 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:48:11+08:00] Q09 结束 taskId=40 status=FAILED serverStatus=FAILED steps=0 rounds=0 tools=0 duplicate=0 durationMs=113 errorCode=LLM_ERROR evidenceSummary=None clientElapsedMs=3087 polls=2
+[2026-12-23T13:48:11+08:00] Q10 创建任务 snapshotId=6 category=状态机 difficulty=中
+[2026-12-23T13:48:11+08:00] Q10 已创建 taskId=41 modelName=glm-4-plus maxSteps=14 maxDurationSeconds=120
+[2026-12-23T13:48:14+08:00] Q10 结束 taskId=41 status=FAILED serverStatus=FAILED steps=0 rounds=0 tools=0 duplicate=0 durationMs=101 errorCode=LLM_ERROR evidenceSummary=None clientElapsedMs=3078 polls=2
+[2026-12-23T13:48:14+08:00] 批次完成：aborted=False counts={"BUDGET_EXCEEDED": 5, "CONCLUDED": 2, "FAILED": 3} runDir=E:\ai_dmeo\RepoPilot\docs\evaluation\runs\20261223-134536

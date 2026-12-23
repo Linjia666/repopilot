@@ -184,14 +184,23 @@ public class InvestigationWorker {
                 return;
             }
 
+            // The last allowed LLM round reserves the budget for a forced conclusion: tools are no
+            // longer offered and the model must turn the evidence already collected into a report.
+            boolean forcedConclusion = counters.llmRounds >= maxSteps - 1;
+            if (forcedConclusion) {
+                log.info("Investigation task {} entering forced conclusion round: llmRounds={}, maxSteps={}, tools=disabled",
+                        taskId, counters.llmRounds, maxSteps);
+                messages.add(UserMessage.from(InvestigationPrompts.forcedConclusionPrompt(maxSteps)));
+            }
             long llmStart = nanoClock.getAsLong();
             ChatResponse response;
             try {
-                ChatRequest request = ChatRequest.builder()
-                        .messages(List.copyOf(messages))
-                        .toolSpecifications(toolSpecifications)
-                        .build();
-                response = llmClient.chat(request);
+                ChatRequest.Builder requestBuilder = ChatRequest.builder()
+                        .messages(List.copyOf(messages));
+                if (!forcedConclusion) {
+                    requestBuilder.toolSpecifications(toolSpecifications);
+                }
+                response = llmClient.chat(requestBuilder.build());
             } catch (RuntimeException e) {
                 String reason = llmClient.sanitize(e.getMessage());
                 if (reason.isBlank()) {
@@ -211,11 +220,17 @@ public class InvestigationWorker {
             }
             boolean hasToolRequests = aiMessage.hasToolExecutionRequests()
                     && aiMessage.toolExecutionRequests() != null && !aiMessage.toolExecutionRequests().isEmpty();
+            if (forcedConclusion && hasToolRequests) {
+                log.warn("Investigation task {} ignored {} tool request(s) in forced conclusion round",
+                        taskId, aiMessage.toolExecutionRequests().size());
+            }
             String thoughtText = aiMessage.text() == null ? "" : aiMessage.text().trim();
             if (thoughtText.isEmpty()) {
-                thoughtText = hasToolRequests
-                        ? "模型未输出思考文本，直接发起工具调用（" + aiMessage.toolExecutionRequests().size() + " 个）"
-                        : "模型未输出思考文本，直接给出最终输出";
+                thoughtText = forcedConclusion
+                        ? "模型未输出思考文本（强制收尾轮不提供工具，工具调用请求不执行）"
+                        : (hasToolRequests
+                                ? "模型未输出思考文本，直接发起工具调用（" + aiMessage.toolExecutionRequests().size() + " 个）"
+                                : "模型未输出思考文本，直接给出最终输出");
             }
             appendStep(recorder, counters, "THOUGHT", null, null,
                     clip(thoughtText, MAX_THOUGHT_CHARS), null, null, llmMs);
@@ -228,7 +243,7 @@ public class InvestigationWorker {
                 return;
             }
 
-            if (hasToolRequests) {
+            if (hasToolRequests && !forcedConclusion) {
                 messages.add(aiMessage);
                 List<ToolExecutionRequest> requests = aiMessage.toolExecutionRequests();
                 for (int i = 0; i < requests.size(); i++) {
@@ -333,6 +348,18 @@ public class InvestigationWorker {
                 log.info("Investigation task {} concluded: llmRounds={}, steps={}, toolCalls={}, validEvidence={}",
                         taskId, counters.llmRounds, counters.stepCount, counters.toolCallCount,
                         report.evidence() == null ? 0 : report.evidence().size());
+                return;
+            }
+            if (forcedConclusion) {
+                // No LLM round is left for a repair, so an invalid forced-conclusion report falls
+                // back to the budget-exhausted termination that keeps the recorded steps.
+                appendStep(recorder, counters, "THOUGHT", null, null,
+                        clip("强制收尾报告未通过校验：" + outcome.errorMessage(), MAX_THOUGHT_CHARS),
+                        null, null, 0L);
+                terminate(taskId, BUDGET_EXCEEDED_STATUS, ErrorCode.BUDGET_EXCEEDED.name(),
+                        "达到最大思考轮数预算（max-steps=" + maxSteps + "），强制收尾未生成合法报告："
+                                + outcome.errorMessage() + "，已保留 " + counters.stepCount
+                                + " 条步骤与已有证据，未生成结论", startedNanos, counters);
                 return;
             }
             if (repairRoundsUsed < MAX_REPAIR_ROUNDS) {

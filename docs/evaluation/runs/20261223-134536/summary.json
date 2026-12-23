@@ -1,0 +1,1413 @@
+{
+  "runId": "20261223-134536",
+  "generatedAt": "2026-12-23T13:59:39+08:00",
+  "runStartedAt": "2026-12-23T13:45:36+08:00",
+  "runFinishedAt": "2026-12-23T13:48:14+08:00",
+  "questionsFile": "E:\\ai_dmeo\\RepoPilot\\docs\\evaluation\\questions.json",
+  "manualFile": "E:\\ai_dmeo\\RepoPilot\\docs\\evaluation\\runs\\20261223-134536\\manual-semantic.json",
+  "configCheck": {
+    "checkedOn": "Q01",
+    "expected": {
+      "modelName": "glm-4-plus",
+      "maxSteps": 14
+    },
+    "actual": {
+      "modelName": "glm-4-plus",
+      "maxSteps": 14,
+      "maxDurationSeconds": 120,
+      "indexJobId": 3
+    },
+    "ok": true
+  },
+  "aborted": false,
+  "abortReason": null,
+  "validation": {
+    "ok": true,
+    "issues": [],
+    "quoteChecks": [
+      {
+        "questionId": "Q05",
+        "pointIndex": 1,
+        "sourceField": "evidence.note",
+        "quoteFoundInReport": true
+      },
+      {
+        "questionId": "Q05",
+        "pointIndex": 3,
+        "sourceField": "evidence.note",
+        "quoteFoundInReport": true
+      }
+    ],
+    "rules": "人工打勾每条须有 reason；covered=true 必须附 report 原文 quote（problemRestatement / rootCauseHypotheses / evidence.note），否则脚本报错；fixSuggestions 不能单独计为根因覆盖。"
+  },
+  "perQuestion": [
+    {
+      "id": "Q01",
+      "snapshotId": 6,
+      "category": "错误码/异常处理",
+      "difficulty": "难",
+      "taskId": 32,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 42,
+        "llmRounds": 14,
+        "toolCallCount": 14,
+        "duplicateCallCount": 0,
+        "durationMs": 17479,
+        "clientElapsedMs": 18338,
+        "errorCode": "BUDGET_EXCEEDED",
+        "errorMessage": "达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 4,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`GitHubApiClient.fetchRepo` 请求 `GET /repos/{owner}/{name}`，仅当响应 JSON 的 `private=true` 才抛 `NOT_PUBLIC`（`GitHubApiClient.java:39-44`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "`get()` 对 HTTP 状态统一映射，其中 404 无条件抛 `NOT_FOUND`，文案“仓库不存在或不可访问（未认证请求无法区分私有仓库与不存在仓库）”（`GitHubApiClient.java:101-111`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "未认证访问私有仓库时 GitHub 返回 404（不暴露存在性或 private 字段），与不存在仓库走同一 404 分支，故同为 `NOT_FOUND`；`NOT_PUBLIC` 仅在 API 成功返回 `private=true`（如带可访问 token）时触发。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "`CloneWorker` 在仓库记录不存在时抛 `NOT_FOUND`（`CloneWorker.java:72-75`），但在 catch 中被改为 `CLONE_FAILED`（`CloneWorker.java:158-163`），不是对外 API 返回 `NOT_FOUND` 的主因。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "stepsCount": 42,
+        "evidenceRefsCount": 29
+      },
+      "comprehensivePass": false,
+      "failureCategory": "预算耗尽",
+      "failureDetail": "errorCode=BUDGET_EXCEEDED stepCount=42 llmRounds=14 errorMessage=达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+      "manualFailureCategory": "预算耗尽",
+      "manualFailureNotes": "task 32：14 轮 / 42 步耗尽预算（max-steps=14），无报告。轨迹：9 次 search_code_content（NOT_FOUND、NOT_PUBLIC、私有仓库、不存在、认证、Token、未认证、403、fetchRepo）+ 5 次 get_source：GitHubApiClient.java 100-120、35-50、80-100（已实际读到 NOT_PUBLIC 的 39-44 行与 404 的 109-111 行）、AppProperties.java 30-42、RepositoryService.java 50-70。关键证据已读入但未在预算内收敛出结论。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q01-create.json",
+        "detail": "q01-detail-raw.json",
+        "report": "q01-report.json",
+        "steps": "q01-steps.json"
+      }
+    },
+    {
+      "id": "Q02",
+      "snapshotId": 4,
+      "category": "错误码/异常处理",
+      "difficulty": "中",
+      "taskId": 33,
+      "status": "CONCLUDED",
+      "serverStatus": "CONCLUDED",
+      "converged": true,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 29,
+        "llmRounds": 10,
+        "toolCallCount": 9,
+        "duplicateCallCount": 0,
+        "durationMs": 13667,
+        "clientElapsedMs": 15202,
+        "errorCode": null,
+        "errorMessage": null,
+        "reportPresent": true
+      },
+      "evidence": {
+        "expectedFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/AuthService.java"
+        ],
+        "validFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+          "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+          "auth-service/src/main/java/com/lin/authservice/model/LoginOutcome.java"
+        ],
+        "hitFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/AuthService.java"
+        ],
+        "evidenceHit": true,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+            "expectedRange": [
+              47,
+              173
+            ],
+            "actualRange": [
+              51,
+              120
+            ]
+          },
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+            "expectedRange": [
+              47,
+              173
+            ],
+            "actualRange": [
+              160,
+              173
+            ]
+          }
+        ],
+        "evidenceSummary": {
+          "submitted": 3,
+          "valid": 3,
+          "rejected": 0
+        },
+        "confidence": "HIGH",
+        "confidenceAdjusted": false,
+        "warnings": [
+          "证据 auth-service/src/main/java/com/lin/authservice/service/AuthService.java:51-120 行范围内存在未解析调用边：toString(第 52 行)、randomUUID(第 52 行)、LoginOutcome(第 60 行)、getStatus(第 62 行)、isStillLocked(第 63 行)、isPwdExpired(第 64 行)、getFailedCount(第 65 行)、equals(第 67 行)、LoginOutcome(第 70 行)、equals(第 80 行)、LoginOutcome(第 82 行)、LoginOutcome(第 89 行)、LoginOutcome(第 95 行)、matches(第 98 行)、getPasswordHash(第 98 行)、LoginOutcome(第 104 行)、LoginOutcome(第 108 行)、toString(第 116 行)、randomUUID(第 116 行)、LoginOutcome(第 119 行)，不能作为确定调用关系依据",
+          "证据 auth-service/src/main/java/com/lin/authservice/service/AuthService.java:160-173 行范围内存在未解析调用边：equals(第 167 行)、toString(第 170 行)、randomUUID(第 170 行)，不能作为确定调用关系依据"
+        ],
+        "unresolvedEvidenceCount": 2
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "WRONG",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "顺序：查账号（无→`USER_NOT_FOUND`）→ LOCKED（仍锁定→`ACCOUNT_LOCKED`；到期则 `unlock` 清计数继续）→ DISABLED→`ACCOUNT_DISABLED` → 账号过期→`ACCOUNT_EXPIRED` → 密码过期→`PASSWORD_EXPIRED` → 密码比对（`AuthService.java:56-98`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告仅笼统称“按顺序检查账号存在性、锁定状态、禁用状态、过期状态、密码正确性，每个分支都有明确的 failReason 和返回值”（evidence[0].note），未给出题目要求的具体 failReason 映射（USER_NOT_FOUND/ACCOUNT_LOCKED/ACCOUNT_DISABLED/ACCOUNT_EXPIRED/PASSWORD_EXPIRED），也未提及 LOCKED 到期 unlock 清计数后继续。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "DISABLED/账号过期/密码过期命中即拒，不校验密码、不累加 `failed_count`（`AuthService.java:78-96`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告未提及 DISABLED/账号过期/密码过期命中即拒、不校验密码、不累加 failed_count。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "密码错误：`failedCount+1>=3` 时 `lock` 并记 `ACCOUNT_LOCKED`；否则 `updateFailedCount` 并记 `PASSWORD_WRONG`（`AuthService.java:98-109`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告未提及密码错误分支（failedCount+1>=3 时 lock 并记 ACCOUNT_LOCKED；否则 updateFailedCount 并记 PASSWORD_WRONG）。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "成功：清失败计数、插入 token、`recordAndEmit(success=true)` 不写事件（`AuthService.java:111-119`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告未提及成功分支（清失败计数、插入 token、recordAndEmit(success=true) 不发事件）。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "`recordAndEmit` 每次尝试都写 `auth_login_record`；仅 `!success && failReason != \"TOKEN_INVALID\"` 才在同一事务写 `login_event_outbox` 的 `LOGIN_FAILED`（`AuthService.java:149-173`）；`TOKEN_INVALID` 仅留记录不发事件（`AuthService.java:136-138`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未完全覆盖：evidence[1].note 写明“recordAndEmit 方法确保所有登录失败都会写入记录，且除 TOKEN_INVALID 外的所有失败都会发送 LOGIN_FAILED 事件”，但缺少“每次尝试（含成功）都写 auth_login_record”“同一事务写 login_event_outbox”“TOKEN_INVALID 仅留记录不发事件”的完整表述；按要点全部关键事实须出现的口径记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "auth-service/src/main/java/com/lin/authservice/service/AuthService.java"
+        ],
+        "stepsCount": 29,
+        "evidenceRefsCount": 72
+      },
+      "comprehensivePass": false,
+      "failureCategory": "读了没读懂",
+      "failureDetail": "步骤已出现期望文件 ['auth-service/src/main/java/com/lin/authservice/service/AuthService.java']，但要点覆盖 0/5 或证据未命中",
+      "manualFailureCategory": "读了没读懂",
+      "manualFailureNotes": "task 33：CONCLUDED（10 轮 / 29 步 / 9 工具，13667ms），证据命中（AuthService.java 51-120、160-173 有效，3/3 submitted valid）。步骤 #11 读取 AuthService.java 50-120（结果截断至 105 行）、#14 补读 106-120、#20 读取 160-173、#23/#26 读 LoginOutcome/Account：login 裁决源码已完整进入上下文；但最终报告只写出笼统概述（“按顺序裁决、每个分支有 failReason”），未列出任何 failReason 名称、3 次错密锁定、成功分支、事务/outbox 细节，要点覆盖 0/5。属已读到源码却未在报告中复述关键事实。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q02-create.json",
+        "detail": "q02-detail-raw.json",
+        "report": "q02-report.json",
+        "steps": "q02-steps.json"
+      }
+    },
+    {
+      "id": "Q03",
+      "snapshotId": 4,
+      "category": "调用链/数据流",
+      "difficulty": "难",
+      "taskId": 34,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 42,
+        "llmRounds": 14,
+        "toolCallCount": 14,
+        "duplicateCallCount": 0,
+        "durationMs": 25471,
+        "clientElapsedMs": 27249,
+        "errorCode": "BUDGET_EXCEEDED",
+        "errorMessage": "达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/AuthService.java",
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java",
+          "src/main/java/com/lin/logindiagnosis/service/LoginEventService.java",
+          "src/main/java/com/lin/logindiagnosis/service/LoginEventProcessor.java",
+          "src/main/resources/mapper/LoginEventMapper.xml"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "产生：`AuthService.recordAndEmit` 失败（除 `TOKEN_INVALID`）在同一事务 `outboxMapper.insertPending(..., \"LOGIN_FAILED\", ...)`（`AuthService.java:160-172`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "投递：`LoginEventSender` 每 5 秒轮询 outbox（`@Scheduled(fixedDelay=5000, initialDelay=5000)`，每次 `selectPending(20)`），逐条 POST JSON 到 `agent.event-url`（默认 `http://localhost:8081/api/events/login-failed`），带 `X-Internal-Key`；2xx 标投递成功，失败计数，达 `MAX_RETRY=10` 置 `DEAD`（`LoginEventSender.java:41-61,79-133,199-205`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "接收：`LoginEventController.receiveLoginFailed` 校验 `X-Internal-Key`（不符 403），校验 eventId/username/failReason（缺失 400），调用 `LoginEventService.receive`；冲突 409 `EVENT_CONFLICT`，重复/新建 200 `{received:true,duplicate:...}`（`LoginEventController.java:54-78`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "落库去重：`LoginEventService.receive` 按 `event_id` 查重，比较 username/failReason/traceId，全同→DUPLICATE、任一不同→CONFLICT；新事件插入 `login_event`（`process_status='RECEIVED'`）后异步 `loginEventProcessor.submitProcess(eventId)`（`LoginEventService.java:51-76`；`LoginEventMapper.xml:55-62`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "处理：`LoginEventProcessor.processOne` 同步加锁处理（建单/复用/忽略/失败），由 `eventAutoTaskExecutor` 异步执行（`LoginEventProcessor.java:41-46,97-105,139-217`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q03 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java"
+        ],
+        "stepsCount": 42,
+        "evidenceRefsCount": 33
+      },
+      "comprehensivePass": false,
+      "failureCategory": "预算耗尽",
+      "failureDetail": "errorCode=BUDGET_EXCEEDED stepCount=42 llmRounds=14 errorMessage=达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+      "manualFailureCategory": "预算耗尽",
+      "manualFailureNotes": "task 34：14 轮 / 42 步耗尽预算，无报告。轨迹：已 get_source 读取 LoginEventSender.java 1-240（5 段：#17-#30）与 LoginEventController.java 1-102（请求 1-60 / 56-110 两段，结果分别截断到 55 / 102 行；#35-#39；关键 54-78 已覆盖），并 search_code_content 检索 login-diagnosis、auth-service、login failure(0 命中)、登录失败、LoginEventSender、login-failed、LoginEventProcessor。预算结束时尚未读取 AuthService.recordAndEmit、LoginEventService.receive、LoginEventProcessor.processOne 与 LoginEventMapper.xml，跨服务链路未收敛。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q03-create.json",
+        "detail": "q03-detail-raw.json",
+        "report": "q03-report.json",
+        "steps": "q03-steps.json"
+      }
+    },
+    {
+      "id": "Q04",
+      "snapshotId": 6,
+      "category": "调用链/数据流",
+      "difficulty": "中",
+      "taskId": 35,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 42,
+        "llmRounds": 14,
+        "toolCallCount": 14,
+        "duplicateCallCount": 0,
+        "durationMs": 15256,
+        "clientElapsedMs": 18164,
+        "errorCode": "BUDGET_EXCEEDED",
+        "errorMessage": "达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/repopilot/service/RepositoryService.java",
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java",
+          "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+          "src/main/java/com/lin/repopilot/mapper/CloneJobMapper.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`createRepository` 依次 `UrlValidator.parse` → `GitHubApiClient.fetchRepo` → `validateSize`（超 `max-size-mb` 抛 `REPO_TOO_LARGE`）→ `fetchLatestCommitSha`（`RepositoryService.java:56-60,189-195`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "在 `repoLock` 内按 owner/name 查仓库，没有则插入（DuplicateKey 时回查），随后 `refreshMetadataAndStartJob` 更新元数据并 `startOrReuseJob(repo, sha)`（`RepositoryService.java:61-82,106-113`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "先查同仓库 `PENDING/CLONING` 活跃克隆任务（`findActiveByRepositoryId`），有则直接复用返回（`RepositoryService.java:152-156`；`CloneJobMapper.java:20-22`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "再查 `(repository_id, sha)` 已有快照，存在则新建一个直接 `SUCCESS` 的 job 绑定该 `snapshot_id` 并返回，不 clone（`RepositoryService.java:157-165`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "否则插入 `PENDING` job 并提交 `cloneJobExecutor.execute(() -> cloneWorker.runJob(jobId))`；队列满（`RejectedExecutionException`）立即 `markFailed` 返回 `FAILED`（`RepositoryService.java:166-178`）。克隆完成后若同 sha 快照已存在，也会删新工作区并复用已有快照（`CloneWorker.java:132-137`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q04 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "src/main/java/com/lin/repopilot/service/RepositoryService.java",
+          "src/main/java/com/lin/repopilot/service/CloneWorker.java"
+        ],
+        "stepsCount": 42,
+        "evidenceRefsCount": 41
+      },
+      "comprehensivePass": false,
+      "failureCategory": "预算耗尽",
+      "failureDetail": "errorCode=BUDGET_EXCEEDED stepCount=42 llmRounds=14 errorMessage=达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+      "manualFailureCategory": "预算耗尽",
+      "manualFailureNotes": "task 35：14 轮 / 42 步耗尽预算，无报告。轨迹：读取 RepositoryService.java 56-200（#5-#15，4 段）与 CloneWorker.java 1-308（#20-#36，6 段，含重叠分段读取），另 search_keyword CloneWorker、search_code_content SnapshotMapper、get_source SnapshotMapper 1-31；GitHubApiClient.java 与 CloneJobMapper.java 未读取。已读到 createRepository→startOrReuseJob→CloneWorker 的主体代码，但未在预算内输出结论。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q04-create.json",
+        "detail": "q04-detail-raw.json",
+        "report": "q04-report.json",
+        "steps": "q04-steps.json"
+      }
+    },
+    {
+      "id": "Q05",
+      "snapshotId": 4,
+      "category": "配置与默认值",
+      "difficulty": "易",
+      "taskId": 36,
+      "status": "CONCLUDED",
+      "serverStatus": "CONCLUDED",
+      "converged": true,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 35,
+        "llmRounds": 12,
+        "toolCallCount": 11,
+        "duplicateCallCount": 0,
+        "durationMs": 22653,
+        "clientElapsedMs": 24185,
+        "errorCode": null,
+        "errorMessage": null,
+        "reportPresent": true
+      },
+      "evidence": {
+        "expectedFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java"
+        ],
+        "validFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+          "auth-service/src/main/resources/application.yml"
+        ],
+        "hitFiles": [
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java"
+        ],
+        "evidenceHit": true,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+            "expectedRange": [
+              41,
+              69
+            ],
+            "actualRange": [
+              41,
+              44
+            ]
+          },
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+            "expectedRange": [
+              41,
+              69
+            ],
+            "actualRange": [
+              55,
+              61
+            ]
+          },
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+            "expectedRange": [
+              41,
+              69
+            ],
+            "actualRange": [
+              67,
+              69
+            ]
+          },
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+            "expectedRange": [
+              79,
+              133
+            ],
+            "actualRange": [
+              79,
+              79
+            ]
+          },
+          {
+            "file": "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java",
+            "expectedRange": [
+              79,
+              133
+            ],
+            "actualRange": [
+              109,
+              109
+            ]
+          }
+        ],
+        "evidenceSummary": {
+          "submitted": 6,
+          "valid": 6,
+          "rejected": 0
+        },
+        "confidence": "HIGH",
+        "confidenceAdjusted": false,
+        "warnings": [
+          "证据 auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java:109-109 行范围内存在未解析调用边：ofSeconds(第 109 行)，不能作为确定调用关系依据"
+        ],
+        "unresolvedEvidenceCount": 1
+      },
+      "semantic": {
+        "coverageNumerator": 2,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.4,
+        "tier": "PARTIAL",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`agent.event-url` 默认 `http://localhost:8081/api/events/login-failed`（`LoginEventSender.java:56`）；`internal.api-key` 默认 `dev-internal-key`（:60），请求头 `X-Internal-Key`（:111）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未完全覆盖：evidence[1].note 给出 agent.event-url 默认 http://localhost:8081/api/events/login-failed、internal.api-key 默认 dev-internal-key，但未提及请求头 X-Internal-Key（LoginEventSender.java:111）；按要点全部关键事实须出现的口径记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "每 5 秒跑一轮（`fixedDelay=5000, initialDelay=5000`），每轮最多取 `BATCH_SIZE=20` 条（:41,:79-88）。",
+            "covered": true,
+            "sourceField": "evidence.note",
+            "quote": "轮询周期配置：@Scheduled(fixedDelay = 5000, initialDelay = 5000)，即每5秒执行一次",
+            "quoteFoundInReport": true,
+            "reason": "轮询周期 fixedDelay/initialDelay=5000 见 evidence[3].note 原文引用；批量大小 BATCH_SIZE=20 见 evidence[0].note 原文“批量大小和重试上限的硬编码常量定义：BATCH_SIZE=20，MAX_RETRY=10”。两项均有报告原文依据。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "重试上限 `MAX_RETRY=10`：达到 10 次置 `DEAD`，否则保持 `PENDING`（:44,:199-205）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未完全覆盖：evidence[0].note 只写出 MAX_RETRY=10，未说明达到 10 次置 DEAD、否则保持 PENDING 的回写流转（LoginEventSender.java:199-205）。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "HttpClient 连接超时 3 秒（:67-69），单次请求超时 5 秒（:107-113）。",
+            "covered": true,
+            "sourceField": "evidence.note",
+            "quote": "HttpClient 连接超时配置：connectTimeout(Duration.ofSeconds(3))",
+            "quoteFoundInReport": true,
+            "reason": "连接超时 3 秒见 evidence[2].note 原文引用；单次请求超时 5 秒见 evidence[4].note 原文“请求超时配置：timeout(Duration.ofSeconds(5))”。两项均有报告原文依据。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "2xx 视为成功（含 `duplicate:true`）；非 2xx 记 HTTP 状态 + 响应体前 200 字符，异常记目标地址与异常链描述；`last_error` 截断 500（:119-133,:188-197,:234-239）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告完全未涉及 2xx 成功判定（含 duplicate:true）、非 2xx 记录 HTTP 状态+响应体前 200 字符、异常记录目标地址与异常链描述、last_error 截断 500 等投递结果处理（LoginEventSender.java:119-133,188-197,234-239）。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java"
+        ],
+        "stepsCount": 35,
+        "evidenceRefsCount": 40
+      },
+      "comprehensivePass": false,
+      "failureCategory": "读了没读懂",
+      "failureDetail": "步骤已出现期望文件 ['auth-service/src/main/java/com/lin/authservice/service/LoginEventSender.java']，但要点覆盖 2/5 或证据未命中",
+      "manualFailureCategory": "读了没读懂",
+      "manualFailureNotes": "task 36：CONCLUDED（12 轮 / 35 步 / 11 工具，22653ms），证据命中（LoginEventSender.java 41-44、55-61、67-69、79、109 及 application.yml 24-25 全部有效，6/6）。步骤 #5-#17 分 5 段读完 LoginEventSender.java 1-240，#29 读 application.yml。默认 URL、默认 key、轮询、批量、两个超时答对；漏掉请求头 X-Internal-Key、MAX_RETRY=10 的 DEAD/PENDING 流转、以及非 2xx/异常/截断等投递失败处理，要点覆盖 2/5。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q05-create.json",
+        "detail": "q05-detail-raw.json",
+        "report": "q05-report.json",
+        "steps": "q05-steps.json"
+      }
+    },
+    {
+      "id": "Q06",
+      "snapshotId": 1,
+      "category": "配置与默认值",
+      "difficulty": "易",
+      "taskId": 37,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 42,
+        "llmRounds": 14,
+        "toolCallCount": 14,
+        "duplicateCallCount": 0,
+        "durationMs": 9891,
+        "clientElapsedMs": 12133,
+        "errorCode": "BUDGET_EXCEEDED",
+        "errorMessage": "达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "complete/pom.xml",
+          "complete/src/main/java/com/example/springboot/Application.java",
+          "complete/src/main/java/com/example/springboot/HelloController.java",
+          "complete/src/test/java/com/example/springboot/HelloControllerTest.java",
+          "complete/src/test/java/com/example/springboot/HelloControllerIntegrationTest.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "父 POM 为 `spring-boot-starter-parent:4.0.10`，`java.version=17`（`complete/pom.xml:5-17`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "依赖：`spring-boot-starter-webmvc`、`spring-boot-starter-actuator`、test 范围 `spring-boot-starter-webmvc-test`；使用 `spring-boot-maven-plugin`（`complete/pom.xml:19-47`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "`Application` 为 `@SpringBootApplication`，main 调 `SpringApplication.run`；`CommandLineRunner` 取得全部 bean definition names、`Arrays.sort` 后逐行打印（`complete/src/main/java/com/example/springboot/Application.java:11-31`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "`HelloController` 为 `@RestController`，`@GetMapping(\"/\")` 返回 `\"Greetings from Spring Boot!\"`（`complete/src/main/java/com/example/springboot/HelloController.java:6-13`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "测试：`HelloControllerTest` 用 `@SpringBootTest`+`@AutoConfigureMockMvc` 对 `/` GET 断言 200 与固定响应体（`HelloControllerTest.java:16-28`）；`HelloControllerIntegrationTest` 用随机端口+`RestTestClient` 断言 GET `/` 响应体相同（`HelloControllerIntegrationTest.java:10-22`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q06 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "complete/pom.xml",
+          "complete/src/main/java/com/example/springboot/Application.java",
+          "complete/src/main/java/com/example/springboot/HelloController.java",
+          "complete/src/test/java/com/example/springboot/HelloControllerTest.java",
+          "complete/src/test/java/com/example/springboot/HelloControllerIntegrationTest.java"
+        ],
+        "stepsCount": 42,
+        "evidenceRefsCount": 6
+      },
+      "comprehensivePass": false,
+      "failureCategory": "预算耗尽",
+      "failureDetail": "errorCode=BUDGET_EXCEEDED stepCount=42 llmRounds=14 errorMessage=达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+      "manualFailureCategory": "预算耗尽",
+      "manualFailureNotes": "task 37：14 轮 / 42 步耗尽预算，无报告。轨迹：2 次 search_keyword（#2、#5）后，连续 5 次 get_source（#8 读 complete/pom.xml 1-50、#11 Application.java 1-33、#14 HelloController.java 1-14、#17 HelloControllerTest.java 1-29、#20 HelloControllerIntegrationTest.java 1-23；至总第 7 次工具调用读完）读完全部期望文件；随后 #26 search_code_content 'application.properties' 命中 0（工具只搜 Java）、#29 list_files(complete/src/main/resources) 返回 NOT_FOUND、#32/#35/#38/#41 逐层 list_files 空耗轮数直到预算耗尽。属预算耗尽（前期已定位全部目标却未收敛）。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q06-create.json",
+        "detail": "q06-detail-raw.json",
+        "report": "q06-report.json",
+        "steps": "q06-steps.json"
+      }
+    },
+    {
+      "id": "Q07",
+      "snapshotId": 6,
+      "category": "安全边界",
+      "difficulty": "中",
+      "taskId": 38,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 42,
+        "llmRounds": 14,
+        "toolCallCount": 13,
+        "duplicateCallCount": 0,
+        "durationMs": 15205,
+        "clientElapsedMs": 18211,
+        "errorCode": "BUDGET_EXCEEDED",
+        "errorMessage": "达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/repopilot/service/SensitiveRules.java",
+          "src/main/java/com/lin/repopilot/service/GitTreeInspector.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`SensitiveRules.isSensitive(fileName)` 先把文件名转小写（`Locale.ROOT`）再判断（`SensitiveRules.java:10-14`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "例外：`.env.example`/`.env.sample` 返回 false（:15-17）；`.env` 或以 `.env.` 开头返回 true（:18-20）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "后缀 `.pem/.key/.p12/.pfx/.jks/.ppk/.keystore` 为敏感（:21-25）；前缀 `id_rsa/id_dsa/id_ecdsa/id_ed25519` 为敏感（:26-29）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "精确名 `.git-credentials`/`.netrc`/`.htpasswd` 为敏感（:30）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "`GitTreeInspector.list` 遍历 Git tree 时对 `SYMLINK` 与普通 `FILE` 用 `SensitiveRules.isSensitive(name)` 填 `TreeEntry.sensitive`；`DIR`/`SUBMODULE` 固定 false（`GitTreeInspector.java:67-78`）；此阶段仅标记、不读内容。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q07 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "src/main/java/com/lin/repopilot/service/SensitiveRules.java",
+          "src/main/java/com/lin/repopilot/service/GitTreeInspector.java"
+        ],
+        "stepsCount": 42,
+        "evidenceRefsCount": 53
+      },
+      "comprehensivePass": false,
+      "failureCategory": "预算耗尽",
+      "failureDetail": "errorCode=BUDGET_EXCEEDED stepCount=42 llmRounds=14 errorMessage=达到最大思考轮数预算（max-steps=14），已保留 42 条步骤与已有证据，未生成结论",
+      "manualFailureCategory": "预算耗尽",
+      "manualFailureNotes": "task 38：14 轮 / 42 步耗尽预算，无报告。轨迹：search_keyword sensitive/env、search_code_content '.env'（1 次）与 'sensitive' 手动翻 6 页（size=4-5，共 26 条命中）、search_keyword GitTreeInspector；get_source 读取 SensitiveRules.java 1-32（#29）、SensitiveRulesTest.java 1-31（#35）、GitTreeInspector.java 1-60（#41）；#32 get_source 工具参数畸形（endLine 值混入 <arg_value>110</arg_value>）返回 INVALID_PARAMETER。未读到 GitTreeInspector 67-78 即耗尽预算。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q07-create.json",
+        "detail": "q07-detail-raw.json",
+        "report": "q07-report.json",
+        "steps": "q07-steps.json"
+      }
+    },
+    {
+      "id": "Q08",
+      "snapshotId": 4,
+      "category": "安全边界",
+      "difficulty": "中",
+      "taskId": 39,
+      "status": "FAILED",
+      "serverStatus": "FAILED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 24,
+        "llmRounds": 8,
+        "toolCallCount": 8,
+        "duplicateCallCount": 0,
+        "durationMs": 16297,
+        "clientElapsedMs": 18142,
+        "errorCode": "LLM_ERROR",
+        "errorMessage": "模型调用失败：{\"error\":{\"code\":\"1113\",\"message\":\"余额不足或无可用资源包,请充值。\"}}",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/logindiagnosis/console/ConsoleAuthInterceptor.java",
+          "src/main/java/com/lin/logindiagnosis/console/ConsoleWebConfig.java",
+          "src/main/java/com/lin/logindiagnosis/console/ConsoleRole.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`ConsoleWebConfig` 将拦截器挂到 `/api/**`，放行白名单 `/api/health`、`/api/console/login`、`/api/console/auth/probe`、`/api/events/login-failed`、`/api/events/reprocess`（`ConsoleWebConfig.java:19-27`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "`OPTIONS` 直接放行（`ConsoleAuthInterceptor.java:34-37`）；其余从 `Authorization: Bearer <token>` 取 token 校验，失败清 ThreadLocal 返回 401 `{\"error\":\"CONSOLE_UNAUTHORIZED\",...}`（:38-48,:100-105）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "非 `HandlerMethod`（静态资源等）已认证即放行；方法/类上没有 `@RequireRole` 的接口一律 403 拒绝（“接口未配置访问角色，已拒绝访问”）（:50-62）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "角色 `OBSERVER(1)<OPERATOR(2)<ADMIN(3)`，`principal.role().atLeast(required)` 不足则 403 `FORBIDDEN`，文案含当前角色与所需角色（:63-67,:84-98；`ConsoleRole.java:4-18`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "403 前写 `ACCESS_DENIED` 审计（含 method/path/required_role/actual_role），`finally` 清 ThreadLocal；`afterCompletion` 与异步 `afterConcurrentHandlingStarted` 都清理上下文（:73-98）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q08 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "src/main/java/com/lin/logindiagnosis/console/ConsoleAuthInterceptor.java",
+          "src/main/java/com/lin/logindiagnosis/console/ConsoleWebConfig.java"
+        ],
+        "stepsCount": 24,
+        "evidenceRefsCount": 25
+      },
+      "comprehensivePass": false,
+      "failureCategory": "其他失败",
+      "failureDetail": "errorCode=LLM_ERROR errorMessage=模型调用失败：{\"error\":{\"code\":\"1113\",\"message\":\"余额不足或无可用资源包,请充值。\"}}",
+      "manualFailureCategory": "其他失败",
+      "manualFailureNotes": "task 39：8 轮 / 24 步 / 8 工具后模型调用失败——业务错误 1113“余额不足或无可用资源包,请充值。”，任务 FAILED / LLM_ERROR，无报告。轨迹：search_code_content 检索 /api/**、白名单、RequireRole、Authorization、X-Internal-Key；get_source 读取 ConsoleAuthInterceptor.java 1-59（#14）、60-116（#17）与 ConsoleWebConfig.java 1-29（#20）。关键实现已读入，未及产出报告即被外部账户余额中止（非推理或工具故障）。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q08-create.json",
+        "detail": "q08-detail-raw.json",
+        "report": "q08-report.json",
+        "steps": "q08-steps.json"
+      }
+    },
+    {
+      "id": "Q09",
+      "snapshotId": 4,
+      "category": "状态机",
+      "difficulty": "中难",
+      "taskId": 40,
+      "status": "FAILED",
+      "serverStatus": "FAILED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 0,
+        "llmRounds": 0,
+        "toolCallCount": 0,
+        "duplicateCallCount": 0,
+        "durationMs": 113,
+        "clientElapsedMs": 3087,
+        "errorCode": "LLM_ERROR",
+        "errorMessage": "模型调用失败：{\"error\":{\"code\":\"1113\",\"message\":\"余额不足或无可用资源包,请充值。\"}}",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/logindiagnosis/service/LoginEventProcessor.java",
+          "src/main/resources/mapper/LoginEventMapper.xml",
+          "src/main/java/com/lin/logindiagnosis/service/LoginEventService.java",
+          "src/main/java/com/lin/logindiagnosis/controller/LoginEventController.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 5,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "状态：`RECEIVED`、`TASK_CREATED`、`IGNORED`、`CREATE_FAILED`（`LoginEventService.java:28-31`）；插入 SQL 固定写 `RECEIVED`（`LoginEventMapper.xml:55-62`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "`processOne` 先重新查库；已挂 `task_id` 或状态不在 `RECEIVED/CREATE_FAILED` 直接 `SKIPPED`（幂等）（`LoginEventProcessor.java:139-151`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "`IGNORE_REASONS={PASSWORD_WRONG,USER_NOT_FOUND,ACCOUNT_DISABLED,ACCOUNT_EXPIRED}`→`IGNORED`；规则外 failReason 也置 `IGNORED` 并告警（:41-46,:158-170；`LoginEventMapper.xml:154-160`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "`TASK_REASONS={ACCOUNT_LOCKED,TOKEN_EXPIRED,PASSWORD_EXPIRED}`：先 `selectActiveTaskId(username, failReason)` 查同 username+fail_reason 且任务状态不在 `CONCLUDED/BUDGET_EXCEEDED` 的未完结任务，有则复用并 `TASK_CREATED`；否则 `taskService.createTaskWithPlan(\"system\", ...)` 新建并 `markTaskCreated`（PLAYBOOK 计划才异步执行）；异常 `markCreateFailed` 置 `CREATE_FAILED`（:41-46,:172-215；`LoginEventMapper.xml:131-169`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "启动扫描与 `/api/events/reprocess` 共用 `reprocessPending`：取 `process_status IN ('RECEIVED','CREATE_FAILED') AND task_id IS NULL`（最多 500 条）逐条处理；单条人工重处理需 `OPERATOR`，`RECEIVED` 未满 5 分钟提前拒绝 409 `REPROCESS_TOO_EARLY`（`LoginEventProcessor.java:81-133`；`LoginEventMapper.xml:119-127`；`LoginEventController.java:118-131`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q09 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [],
+        "stepsCount": 0,
+        "evidenceRefsCount": 0
+      },
+      "comprehensivePass": false,
+      "failureCategory": "其他失败",
+      "failureDetail": "errorCode=LLM_ERROR errorMessage=模型调用失败：{\"error\":{\"code\":\"1113\",\"message\":\"余额不足或无可用资源包,请充值。\"}}",
+      "manualFailureCategory": "其他失败",
+      "manualFailureNotes": "task 40：创建后首轮 LLM 调用即失败（业务错误 1113 余额不足），0 步 / 0 轮 / 0 工具 / 113ms，FAILED / LLM_ERROR；未执行任何调查步骤。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q09-create.json",
+        "detail": "q09-detail-raw.json",
+        "report": "q09-report.json",
+        "steps": "q09-steps.json"
+      }
+    },
+    {
+      "id": "Q10",
+      "snapshotId": 6,
+      "category": "状态机",
+      "difficulty": "中",
+      "taskId": 41,
+      "status": "FAILED",
+      "serverStatus": "FAILED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4-plus",
+        "maxSteps": 14,
+        "stepCount": 0,
+        "llmRounds": 0,
+        "toolCallCount": 0,
+        "duplicateCallCount": 0,
+        "durationMs": 101,
+        "clientElapsedMs": 3078,
+        "errorCode": "LLM_ERROR",
+        "errorMessage": "模型调用失败：{\"error\":{\"code\":\"1113\",\"message\":\"余额不足或无可用资源包,请充值。\"}}",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/repopilot/mapper/CloneJobMapper.java",
+          "src/main/java/com/lin/repopilot/service/CloneWorker.java",
+          "src/main/java/com/lin/repopilot/service/StartupRecovery.java",
+          "src/main/java/com/lin/repopilot/service/RepositoryService.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 6,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "状态：`PENDING`、`CLONING`、`SUCCESS`、`FAILED`；活跃任务定义为状态 `IN ('PENDING','CLONING')`（`CloneJobMapper.java:20-22`；`RepositoryService.java:152-156`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "创建插入 `PENDING`，队列满时立即 `markFailed`→`FAILED`（`RepositoryService.java:166-178`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "`CloneWorker.runJob` 仅状态为 `PENDING` 才继续；`markCloning` 以 `WHERE status='PENDING'` 原子抢占，影响 0 行则退出（`CloneWorker.java:60-67`；`CloneJobMapper.java:27-28`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "成功 `markSuccess`：置 `SUCCESS`、写 `snapshot_id`、清 error 字段、补 `started_at/finished_at`；克隆后发现同仓库同 sha 快照已存在也直接 `markSuccess` 复用（`CloneJobMapper.java:30-33`；`CloneWorker.java:132-137,157`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 4,
+            "answerPoint": "失败走 `fail`：清理工作区、`sanitize` 消息、`markFailed` 置 `FAILED` 写 error_code/error_message/finished_at；`CloneWorker` 会把 `NOT_FOUND` 改记为 `CLONE_FAILED`（`CloneWorker.java:158-170,272-283`；`CloneJobMapper.java:39-42`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          },
+          {
+            "index": 5,
+            "answerPoint": "启动恢复：`StartupRecovery.run` 调 `failStaleJobs(\"服务重启导致任务中断，未完成的克隆已作废\")` 把全部 `PENDING/CLONING` 改 `FAILED`+`CLONE_FAILED`，并清理无引用工作区（`StartupRecovery.java:33-44`；`CloneJobMapper.java:35-37`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "Q10 未收敛（FAILED，无结论报告），无法对照要点判定语义覆盖，记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [],
+        "stepsCount": 0,
+        "evidenceRefsCount": 0
+      },
+      "comprehensivePass": false,
+      "failureCategory": "其他失败",
+      "failureDetail": "errorCode=LLM_ERROR errorMessage=模型调用失败：{\"error\":{\"code\":\"1113\",\"message\":\"余额不足或无可用资源包,请充值。\"}}",
+      "manualFailureCategory": "其他失败",
+      "manualFailureNotes": "task 41：创建后首轮 LLM 调用即失败（业务错误 1113 余额不足），0 步 / 0 轮 / 0 工具 / 101ms，FAILED / LLM_ERROR；未执行任何调查步骤。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q10-create.json",
+        "detail": "q10-detail-raw.json",
+        "report": "q10-report.json",
+        "steps": "q10-steps.json"
+      }
+    }
+  ],
+  "aggregates": {
+    "totalQuestions": 10,
+    "statusCounts": {
+      "CONCLUDED": 2,
+      "BUDGET_EXCEEDED": 5,
+      "FAILED": 3,
+      "CLIENT_TIMEOUT": 0,
+      "CREATE_FAILED": 0,
+      "NOT_RUN": 0,
+      "UNKNOWN": 0
+    },
+    "convergence": {
+      "numerator": 2,
+      "denominator": 10,
+      "rate": 0.2,
+      "formula": "CONCLUDED 题数 / 总题数"
+    },
+    "semanticTiers": {
+      "counts": {
+        "FULL": 0,
+        "PARTIAL": 1,
+        "WRONG": 1,
+        "NO_REPORT": 8
+      },
+      "fullRateAll": {
+        "numerator": 0,
+        "denominator": 10,
+        "rate": 0.0,
+        "formula": "FULL 题数 / 总题数"
+      },
+      "fullRateConcluded": {
+        "numerator": 0,
+        "denominator": 2,
+        "rate": 0.0,
+        "formula": "FULL 题数 / CONCLUDED 题数"
+      }
+    },
+    "evidenceHit": {
+      "all": {
+        "numerator": 2,
+        "denominator": 10,
+        "rate": 0.2,
+        "formula": "证据命中题数 / 总题数"
+      },
+      "concluded": {
+        "numerator": 2,
+        "denominator": 2,
+        "rate": 1.0,
+        "formula": "证据命中题数 / CONCLUDED 题数"
+      }
+    },
+    "evidenceValidity": {
+      "numeratorValid": 9,
+      "denominatorSubmitted": 9,
+      "rejected": 0,
+      "rate": 1.0,
+      "formula": "Σ report.evidenceSummary.valid / Σ report.evidenceSummary.submitted（CONCLUDED 报告）",
+      "perQuestion": [
+        {
+          "id": "Q02",
+          "submitted": 3,
+          "valid": 3,
+          "rejected": 0
+        },
+        {
+          "id": "Q05",
+          "submitted": 6,
+          "valid": 6,
+          "rejected": 0
+        }
+      ]
+    },
+    "averages": {
+      "executedDenominator": 10,
+      "allExecuted": {
+        "stepCount": {
+          "sum": 298,
+          "count": 10,
+          "avg": 29.8
+        },
+        "llmRounds": {
+          "sum": 100,
+          "count": 10,
+          "avg": 10.0
+        },
+        "toolCallCount": {
+          "sum": 97,
+          "count": 10,
+          "avg": 9.7
+        },
+        "durationMs": {
+          "sum": 136133,
+          "count": 10,
+          "avg": 13613.3
+        },
+        "clientElapsedMs": {
+          "sum": 157789,
+          "count": 10,
+          "avg": 15778.9
+        }
+      },
+      "concluded": {
+        "stepCount": {
+          "sum": 64,
+          "count": 2,
+          "avg": 32.0
+        },
+        "llmRounds": {
+          "sum": 22,
+          "count": 2,
+          "avg": 11.0
+        },
+        "toolCallCount": {
+          "sum": 20,
+          "count": 2,
+          "avg": 10.0
+        },
+        "durationMs": {
+          "sum": 36320,
+          "count": 2,
+          "avg": 18160.0
+        }
+      }
+    },
+    "comprehensivePass": {
+      "numerator": 0,
+      "denominator": 10,
+      "rate": 0.0,
+      "formula": "（收敛 ∧ 证据命中 ∧ 全对）题数 / 总题数"
+    },
+    "failureCategories": {
+      "预算耗尽": 5,
+      "读了没读懂": 2,
+      "其他失败": 3
+    }
+  }
+}

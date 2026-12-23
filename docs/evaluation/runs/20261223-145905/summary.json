@@ -1,0 +1,284 @@
+{
+  "runId": "20261223-145905",
+  "generatedAt": "2026-12-23T15:15:02+08:00",
+  "runStartedAt": "2026-12-23T14:59:05+08:00",
+  "runFinishedAt": "2026-12-23T14:59:48+08:00",
+  "questionsFile": "E:\\ai_dmeo\\RepoPilot\\workspace\\questions-q01.json",
+  "manualFile": "E:\\ai_dmeo\\RepoPilot\\docs\\evaluation\\runs\\20261223-145905\\manual-semantic.json",
+  "configCheck": {
+    "checkedOn": "Q01",
+    "expected": {
+      "modelName": "glm-4-flash",
+      "maxSteps": 3
+    },
+    "actual": {
+      "modelName": "glm-4-flash",
+      "maxSteps": 3,
+      "maxDurationSeconds": 120,
+      "indexJobId": 3
+    },
+    "ok": true
+  },
+  "aborted": false,
+  "abortReason": null,
+  "validation": {
+    "ok": true,
+    "issues": [],
+    "quoteChecks": [],
+    "rules": "人工打勾每条须有 reason；covered=true 必须附 report 原文 quote（problemRestatement / rootCauseHypotheses / evidence.note），否则脚本报错；fixSuggestions 不能单独计为根因覆盖。"
+  },
+  "perQuestion": [
+    {
+      "id": "Q01",
+      "snapshotId": 6,
+      "category": "错误码/异常处理",
+      "difficulty": "难",
+      "taskId": 44,
+      "status": "CONCLUDED",
+      "serverStatus": "CONCLUDED",
+      "converged": true,
+      "task": {
+        "modelName": "glm-4-flash",
+        "maxSteps": 3,
+        "stepCount": 8,
+        "llmRounds": 3,
+        "toolCallCount": 2,
+        "duplicateCallCount": 0,
+        "durationMs": 41101,
+        "clientElapsedMs": 42470,
+        "errorCode": null,
+        "errorMessage": null,
+        "reportPresent": true
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "validFiles": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java",
+          "src/main/java/com/lin/repopilot/service/CloneWorker.java"
+        ],
+        "hitFiles": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "evidenceHit": true,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [
+          {
+            "file": "src/main/java/com/lin/repopilot/service/GitHubApiClient.java",
+            "expectedRange": [
+              39,
+              44
+            ],
+            "actualRange": [
+              40,
+              43
+            ]
+          }
+        ],
+        "evidenceSummary": {
+          "submitted": 4,
+          "valid": 2,
+          "rejected": 2
+        },
+        "confidence": "MEDIUM",
+        "confidenceAdjusted": false,
+        "warnings": [
+          "证据 src/main/java/com/lin/repopilot/service/GitHubApiClient.java:40-43 行范围内还存在未解析调用边：asBoolean(第 41 行)、path(第 41 行)，不能作为确定调用关系依据"
+        ],
+        "unresolvedEvidenceCount": 1
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 4,
+        "coverageRatio": 0.0,
+        "tier": "WRONG",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`GitHubApiClient.fetchRepo` 请求 `GET /repos/{owner}/{name}`，仅当响应 JSON 的 `private=true` 才抛 `NOT_PUBLIC`（`GitHubApiClient.java:39-44`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告仅在 evidence[0].note 写“GitHubApiClient 在查询私有仓库时抛出 NOT_PUBLIC 异常，表示仓库为私有且无法克隆”，并在 rootCauseHypotheses[1] 写“`NOT_PUBLIC` 返回可能是在仓库为私有仓库且无法克隆时抛出的异常”；未提及 `GitHubApiClient.fetchRepo` 方法名、请求 `GET /repos/{owner}/{name}`（第 40 行已在步骤 #6 的搜索上下文出现却未写入报告）、以及“仅当响应 JSON 的 `private=true`（第 41-42 行）才抛”的判定字段，且把抛出条件误述为“无法克隆”（实际是 API 成功返回后按 `private` 字段抛，与克隆无关）。按关键事实须全部出现的口径记未覆盖。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "`get()` 对 HTTP 状态统一映射，其中 404 无条件抛 `NOT_FOUND`，文案“仓库不存在或不可访问（未认证请求无法区分私有仓库与不存在仓库）”（`GitHubApiClient.java:101-111`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告未提及 `get()` 对 HTTP 状态的统一映射、404 无条件抛 `NOT_FOUND`，未引用 `GitHubApiClient.java:101-111`，也未给出“仓库不存在或不可访问（未认证请求无法区分私有仓库与不存在仓库）”文案；rootCauseHypotheses[0] 仅笼统猜测“仓库信息查询逻辑中未正确处理私有仓库和非存在仓库的情况”。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "未认证访问私有仓库时 GitHub 返回 404（不暴露存在性或 private 字段），与不存在仓库走同一 404 分支，故同为 `NOT_FOUND`；`NOT_PUBLIC` 仅在 API 成功返回 `private=true`（如带可访问 token）时触发。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：报告未说明“未认证访问私有仓库时 GitHub 返回 404（不暴露存在性或 `private` 字段），与不存在仓库走同一 404 分支，故同为 NOT_FOUND”，也未说明“`NOT_PUBLIC` 仅在 API 成功返回 `private=true`（如带可访问 token）时触发”；反而以“未正确处理私有仓库和非存在仓库”作猜测，并把触发条件写成“私有且无法克隆”。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "`CloneWorker` 在仓库记录不存在时抛 `NOT_FOUND`（`CloneWorker.java:72-75`），但在 catch 中被改为 `CLONE_FAILED`（`CloneWorker.java:158-163`），不是对外 API 返回 `NOT_FOUND` 的主因。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "部分覆盖但不计 covered：evidence[1].note 写“CloneWorker 在找不到仓库记录时抛出 NOT_FOUND 异常。”仅覆盖前半句（`CloneWorker.java:74`，落在标准 72-75 内）；未提及 catch 中 `e.errorCode() == ErrorCode.NOT_FOUND ? ErrorCode.CLONE_FAILED : ...` 改为 `CLONE_FAILED`（`CloneWorker.java:158-163`，步骤 #3 搜索上下文第 162 行已返回却未写入报告），也未说明它不是对外 API 返回 `NOT_FOUND` 的主因。按关键事实须全部出现的口径记未覆盖。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "stepsCount": 8,
+        "evidenceRefsCount": 9
+      },
+      "comprehensivePass": false,
+      "failureCategory": "读了没读懂",
+      "failureDetail": "步骤已出现期望文件 ['src/main/java/com/lin/repopilot/service/GitHubApiClient.java']，但要点覆盖 0/4 或证据未命中",
+      "manualFailureCategory": "读了没读懂",
+      "manualFailureNotes": "task 44：CONCLUDED（3 轮 / 8 步 / 2 次工具调用，41101ms），`max-steps=3` 启动参数使强制收尾实机触发：第 3 轮（`llmRounds=2` 时进入）不提供工具，模型直接输出结构化 JSON 报告（步骤 #7 THOUGHT），经 `InvestigationReportValidator` 校验通过（步骤 #8 CONCLUSION OK），无 repair。证据：submitted 4 / valid 2 / rejected 2，有效证据含期望文件 `GitHubApiClient.java:40-43`（落在标准区间 39-44 内，行范围来自步骤 #6 `search_code_content keyword=NOT_PUBLIC` 返回的 40-46 上下文，模型未调用 `get_source`），证据命中；被剔 2 条为 `ErrorCode.java:6`、`GlobalExceptionHandler.java:31`（均“引用的调用边不存在”，所填 callEdge 系虚构/张冠李戴）。两次搜索各只取第 1 页（`NOT_FOUND` 返回 total=11、totalPages=3 并带翻页 notice，`GitHubApiClient.java` 的 101-111 行从未进入上下文；`CloneWorker.java:162` 的 catch 改写已在搜索结果上下文中）。报告要点覆盖 0/4（WRONG）：把 `NOT_PUBLIC` 条件写成“私有且无法克隆”、未说明 404 统一映射与未认证无法区分、仅覆盖 CloneWorker 抛错前半句——强制收尾保证了“有结构化报告”，但 3 轮预算下模型未读到 404 分支且未复述已见关键事实，证据校验通过不等于语义正确。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q01-create.json",
+        "detail": "q01-detail-raw.json",
+        "report": "q01-report.json",
+        "steps": "q01-steps.json"
+      }
+    }
+  ],
+  "aggregates": {
+    "totalQuestions": 1,
+    "statusCounts": {
+      "CONCLUDED": 1,
+      "BUDGET_EXCEEDED": 0,
+      "FAILED": 0,
+      "CLIENT_TIMEOUT": 0,
+      "CREATE_FAILED": 0,
+      "NOT_RUN": 0,
+      "UNKNOWN": 0
+    },
+    "convergence": {
+      "numerator": 1,
+      "denominator": 1,
+      "rate": 1.0,
+      "formula": "CONCLUDED 题数 / 总题数"
+    },
+    "semanticTiers": {
+      "counts": {
+        "FULL": 0,
+        "PARTIAL": 0,
+        "WRONG": 1,
+        "NO_REPORT": 0
+      },
+      "fullRateAll": {
+        "numerator": 0,
+        "denominator": 1,
+        "rate": 0.0,
+        "formula": "FULL 题数 / 总题数"
+      },
+      "fullRateConcluded": {
+        "numerator": 0,
+        "denominator": 1,
+        "rate": 0.0,
+        "formula": "FULL 题数 / CONCLUDED 题数"
+      }
+    },
+    "evidenceHit": {
+      "all": {
+        "numerator": 1,
+        "denominator": 1,
+        "rate": 1.0,
+        "formula": "证据命中题数 / 总题数"
+      },
+      "concluded": {
+        "numerator": 1,
+        "denominator": 1,
+        "rate": 1.0,
+        "formula": "证据命中题数 / CONCLUDED 题数"
+      }
+    },
+    "evidenceValidity": {
+      "numeratorValid": 2,
+      "denominatorSubmitted": 4,
+      "rejected": 2,
+      "rate": 0.5,
+      "formula": "Σ report.evidenceSummary.valid / Σ report.evidenceSummary.submitted（CONCLUDED 报告）",
+      "perQuestion": [
+        {
+          "id": "Q01",
+          "submitted": 4,
+          "valid": 2,
+          "rejected": 2
+        }
+      ]
+    },
+    "averages": {
+      "executedDenominator": 1,
+      "allExecuted": {
+        "stepCount": {
+          "sum": 8,
+          "count": 1,
+          "avg": 8.0
+        },
+        "llmRounds": {
+          "sum": 3,
+          "count": 1,
+          "avg": 3.0
+        },
+        "toolCallCount": {
+          "sum": 2,
+          "count": 1,
+          "avg": 2.0
+        },
+        "durationMs": {
+          "sum": 41101,
+          "count": 1,
+          "avg": 41101.0
+        },
+        "clientElapsedMs": {
+          "sum": 42470,
+          "count": 1,
+          "avg": 42470.0
+        }
+      },
+      "concluded": {
+        "stepCount": {
+          "sum": 8,
+          "count": 1,
+          "avg": 8.0
+        },
+        "llmRounds": {
+          "sum": 3,
+          "count": 1,
+          "avg": 3.0
+        },
+        "toolCallCount": {
+          "sum": 2,
+          "count": 1,
+          "avg": 2.0
+        },
+        "durationMs": {
+          "sum": 41101,
+          "count": 1,
+          "avg": 41101.0
+        }
+      }
+    },
+    "comprehensivePass": {
+      "numerator": 0,
+      "denominator": 1,
+      "rate": 0.0,
+      "formula": "（收敛 ∧ 证据命中 ∧ 全对）题数 / 总题数"
+    },
+    "failureCategories": {
+      "读了没读懂": 1
+    }
+  }
+}

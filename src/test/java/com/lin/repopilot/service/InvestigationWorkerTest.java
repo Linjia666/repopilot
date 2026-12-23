@@ -32,6 +32,7 @@ import com.lin.repopilot.model.entity.IndexJob;
 import com.lin.repopilot.model.entity.InvestigationStep;
 import com.lin.repopilot.model.entity.InvestigationTask;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
@@ -87,7 +88,8 @@ class InvestigationWorkerTest {
         task.setMaxSteps(10);
         task.setMaxDurationSeconds(120);
 
-        when(toolbox.specifications()).thenReturn(List.of());
+        when(toolbox.specifications()).thenReturn(List.of(
+                ToolSpecification.builder().name("search_keyword").description("test tool").build()));
         when(llmClient.isConfigured()).thenReturn(true);
         when(llmClient.modelName()).thenReturn("glm-4-flash");
         when(llmClient.sanitize(anyString())).thenAnswer(inv -> inv.getArgument(0));
@@ -194,14 +196,14 @@ class InvestigationWorkerTest {
     }
 
     @Test
-    void stepBudgetExceededKeepsStepsWithoutReport() {
+    void forcedConclusionWithoutToolsFallsBackToBudgetExceededWhenReportInvalid() {
         task.setMaxSteps(1);
         ToolExecutionRequest toolRequest = request("t1", "search_keyword", "{\"q\":\"a\"}");
-        when(llmClient.chat(any(ChatRequest.class))).thenReturn(response(AiMessage.from(List.of(toolRequest))));
-        InvestigationToolbox.ParsedToolCall parsed = new InvestigationToolbox.ParsedToolCall(
-                "search_keyword", Map.of("q", "a"), "fp-a");
-        when(toolbox.parse("search_keyword", "{\"q\":\"a\"}")).thenReturn(parsed);
-        when(toolbox.execute(6L, parsed)).thenReturn(new InvestigationToolbox.ToolResult("{\"ok\":1}", List.of(), "OK"));
+        when(llmClient.chat(any(ChatRequest.class)))
+                .thenReturn(response(AiMessage.from("not json", List.of(toolRequest))));
+        when(validator.validate(eq("not json"), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(false,
+                        "rootCauseHypotheses 必须是数组", null));
 
         worker.runJob(1L);
 
@@ -209,11 +211,196 @@ class InvestigationWorkerTest {
         verify(taskMapper).markTerminated(eq(1L), eq("BUDGET_EXCEEDED"), eq("BUDGET_EXCEEDED"),
                 messageCaptor.capture(), anyLong(), any());
         assertTrue(messageCaptor.getValue().contains("max-steps=1"));
-        assertTrue(messageCaptor.getValue().contains("已保留 3 条步骤"));
+        assertTrue(messageCaptor.getValue().contains("强制收尾未生成合法报告"));
+        assertTrue(messageCaptor.getValue().contains("rootCauseHypotheses 必须是数组"));
+        assertTrue(messageCaptor.getValue().contains("已保留 2 条步骤"));
         verify(taskMapper, never()).markConcluded(anyLong(), anyString(), anyLong(), any());
         verify(llmClient, times(1)).chat(any(ChatRequest.class));
-        assertEquals(3, capturedSteps().size());
-        verify(taskMapper, atLeastOnce()).updateCounters(1L, 3, 1, 1, 0);
+        verify(toolbox, never()).execute(anyLong(), any());
+        verify(toolbox, never()).parse(anyString(), anyString());
+        List<InvestigationStep> steps = capturedSteps();
+        assertEquals(List.of("THOUGHT", "THOUGHT"),
+                steps.stream().map(InvestigationStep::getStepType).toList());
+        assertTrue(steps.get(1).getResultSummary().contains("强制收尾报告未通过校验"));
+        ArgumentCaptor<ChatRequest> requestCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient).chat(requestCaptor.capture());
+        ChatRequest request = requestCaptor.getValue();
+        assertTrue(request.toolSpecifications() == null || request.toolSpecifications().isEmpty());
+        ChatMessage last = request.messages().get(request.messages().size() - 1);
+        assertTrue(last instanceof UserMessage);
+        assertTrue(((UserMessage) last).singleText().contains("不再提供任何工具"));
+        verify(taskMapper, atLeastOnce()).updateCounters(1L, 2, 1, 0, 0);
+    }
+
+    @Test
+    void lastRoundForcesConclusionWithoutToolsAndStillValidatesReport() {
+        task.setMaxSteps(2);
+        ToolExecutionRequest toolRequest = request("t1", "search_keyword", "{\"q\":\"a\"}");
+        String finalJson = "{\"problemRestatement\":\"p\"}";
+        when(llmClient.chat(any(ChatRequest.class)))
+                .thenReturn(response(AiMessage.from("先搜索", List.of(toolRequest))))
+                .thenReturn(response(AiMessage.from(finalJson)));
+        InvestigationToolbox.ParsedToolCall parsed = new InvestigationToolbox.ParsedToolCall(
+                "search_keyword", Map.of("q", "a"), "fp-a");
+        when(toolbox.parse("search_keyword", "{\"q\":\"a\"}")).thenReturn(parsed);
+        when(toolbox.execute(6L, parsed)).thenReturn(new InvestigationToolbox.ToolResult("{\"ok\":1}", List.of(), "OK"));
+        when(validator.validate(eq(finalJson), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(true, null, sampleReport()));
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<String> reportCaptor = ArgumentCaptor.forClass(String.class);
+        verify(taskMapper).markConcluded(eq(1L), reportCaptor.capture(), anyLong(), any());
+        assertTrue(reportCaptor.getValue().contains("problemRestatement"));
+        verify(toolbox, times(1)).execute(6L, parsed);
+        List<InvestigationStep> steps = capturedSteps();
+        assertEquals(List.of("THOUGHT", "TOOL_CALL", "TOOL_RESULT", "THOUGHT", "CONCLUSION"),
+                steps.stream().map(InvestigationStep::getStepType).toList());
+        ArgumentCaptor<ChatRequest> requestCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient, times(2)).chat(requestCaptor.capture());
+        ChatRequest first = requestCaptor.getAllValues().get(0);
+        ChatRequest second = requestCaptor.getAllValues().get(1);
+        assertEquals(1, first.toolSpecifications().size());
+        assertTrue(second.toolSpecifications() == null || second.toolSpecifications().isEmpty());
+        ChatMessage last = second.messages().get(second.messages().size() - 1);
+        assertTrue(last instanceof UserMessage);
+        assertTrue(((UserMessage) last).singleText().contains("最后一轮"));
+        assertTrue(second.messages().stream().anyMatch(m -> m instanceof ToolExecutionResultMessage));
+        verify(taskMapper, atLeastOnce()).updateCounters(1L, 5, 2, 1, 0);
+    }
+
+    @Test
+    void invalidForcedConclusionAfterToolRoundFallsBackWithoutExtraRepairCall() {
+        task.setMaxSteps(2);
+        ToolExecutionRequest toolRequest = request("t1", "search_keyword", "{\"q\":\"a\"}");
+        when(llmClient.chat(any(ChatRequest.class)))
+                .thenReturn(response(AiMessage.from("先搜索", List.of(toolRequest))))
+                .thenReturn(response(AiMessage.from("not json")));
+        InvestigationToolbox.ParsedToolCall parsed = new InvestigationToolbox.ParsedToolCall(
+                "search_keyword", Map.of("q", "a"), "fp-a");
+        when(toolbox.parse("search_keyword", "{\"q\":\"a\"}")).thenReturn(parsed);
+        when(toolbox.execute(6L, parsed)).thenReturn(new InvestigationToolbox.ToolResult("{\"ok\":1}", List.of(), "OK"));
+        when(validator.validate(eq("not json"), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(false, "bad forced report", null));
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
+        verify(taskMapper).markTerminated(eq(1L), eq("BUDGET_EXCEEDED"), eq("BUDGET_EXCEEDED"),
+                messageCaptor.capture(), anyLong(), any());
+        assertTrue(messageCaptor.getValue().contains("max-steps=2"));
+        assertTrue(messageCaptor.getValue().contains("强制收尾未生成合法报告：bad forced report"));
+        assertTrue(messageCaptor.getValue().contains("已保留 5 条步骤"));
+        verify(taskMapper, never()).markConcluded(anyLong(), anyString(), anyLong(), any());
+        verify(toolbox, times(1)).execute(6L, parsed);
+        ArgumentCaptor<ChatRequest> requestCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient, times(2)).chat(requestCaptor.capture());
+        for (ChatRequest request : requestCaptor.getAllValues()) {
+            assertTrue(request.messages().stream().noneMatch(m -> m instanceof UserMessage
+                    && ((UserMessage) m).singleText().contains("上一次输出无法解析为合法报告")));
+        }
+        List<InvestigationStep> steps = capturedSteps();
+        assertEquals(List.of("THOUGHT", "TOOL_CALL", "TOOL_RESULT", "THOUGHT", "THOUGHT"),
+                steps.stream().map(InvestigationStep::getStepType).toList());
+        assertTrue(steps.get(4).getResultSummary().contains("强制收尾报告未通过校验"));
+        verify(taskMapper, atLeastOnce()).updateCounters(1L, 5, 2, 1, 0);
+    }
+
+    @Test
+    void forcedConclusionStillUsesValidatorWithTracker() {
+        task.setMaxSteps(1);
+        String finalJson = "{\"problemRestatement\":\"p\"}";
+        when(llmClient.chat(any(ChatRequest.class))).thenReturn(response(AiMessage.from(finalJson)));
+        when(validator.validate(eq(finalJson), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(true, null, sampleReport()));
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<SourceReadTracker> trackerCaptor = ArgumentCaptor.forClass(SourceReadTracker.class);
+        verify(validator).validate(eq(finalJson), eq(6L), eq(3L), eq(12), trackerCaptor.capture());
+        assertFalse(trackerCaptor.getValue().covers("src/A.java", 1, 1));
+        ArgumentCaptor<ChatRequest> requestCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient).chat(requestCaptor.capture());
+        assertTrue(requestCaptor.getValue().toolSpecifications() == null
+                || requestCaptor.getValue().toolSpecifications().isEmpty());
+        verify(taskMapper).markConcluded(eq(1L), anyString(), anyLong(), any());
+        verify(taskMapper, never()).markTerminated(anyLong(), anyString(), anyString(), anyString(), anyLong(), any());
+        verify(toolbox, never()).execute(anyLong(), any());
+    }
+
+    @Test
+    void forcedConclusionLlmErrorStillFailsWithLlmError() {
+        task.setMaxSteps(1);
+        when(llmClient.chat(any(ChatRequest.class))).thenThrow(new RuntimeException("boom sk-test-secret"));
+        when(llmClient.sanitize(anyString())).thenAnswer(inv ->
+                ((String) inv.getArgument(0)).replace("sk-test-secret", "****"));
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<ChatRequest> requestCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient, times(1)).chat(requestCaptor.capture());
+        ChatRequest request = requestCaptor.getValue();
+        assertTrue(request.toolSpecifications() == null || request.toolSpecifications().isEmpty());
+        ChatMessage last = request.messages().get(request.messages().size() - 1);
+        assertTrue(last instanceof UserMessage);
+        assertTrue(((UserMessage) last).singleText().contains("最后一轮"));
+        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
+        verify(taskMapper).markTerminated(eq(1L), eq("FAILED"), eq("LLM_ERROR"),
+                messageCaptor.capture(), anyLong(), any());
+        assertEquals("模型调用失败：boom ****", messageCaptor.getValue());
+        verify(taskMapper, never()).markConcluded(anyLong(), anyString(), anyLong(), any());
+    }
+
+    @Test
+    void repairPromptOnLastRoundBecomesForcedConclusionWithoutTools() {
+        task.setMaxSteps(2);
+        when(llmClient.chat(any(ChatRequest.class)))
+                .thenReturn(response(AiMessage.from("bad1")))
+                .thenReturn(response(AiMessage.from("not json")));
+        when(validator.validate(eq("bad1"), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(false, "bad format", null));
+        when(validator.validate(eq("not json"), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(false, "still bad", null));
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<ChatRequest> requestCaptor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient, times(2)).chat(requestCaptor.capture());
+        ChatRequest first = requestCaptor.getAllValues().get(0);
+        ChatRequest second = requestCaptor.getAllValues().get(1);
+        assertEquals(1, first.toolSpecifications().size());
+        assertTrue(second.toolSpecifications() == null || second.toolSpecifications().isEmpty());
+        List<ChatMessage> messages = second.messages();
+        assertTrue(((UserMessage) messages.get(messages.size() - 2)).singleText()
+                .contains("上一次输出无法解析为合法报告"));
+        assertTrue(((UserMessage) messages.get(messages.size() - 1)).singleText()
+                .contains("不再提供任何工具"));
+        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
+        verify(taskMapper).markTerminated(eq(1L), eq("BUDGET_EXCEEDED"), eq("BUDGET_EXCEEDED"),
+                messageCaptor.capture(), anyLong(), any());
+        assertTrue(messageCaptor.getValue().contains("强制收尾未生成合法报告：still bad"));
+        assertEquals(List.of("THOUGHT", "THOUGHT", "THOUGHT", "THOUGHT"),
+                capturedSteps().stream().map(InvestigationStep::getStepType).toList());
+    }
+
+    @Test
+    void forcedConclusionIgnoresToolOnlyResponseWithoutExecutingTools() {
+        task.setMaxSteps(1);
+        ToolExecutionRequest toolRequest = request("t1", "search_keyword", "{\"q\":\"a\"}");
+        when(llmClient.chat(any(ChatRequest.class)))
+                .thenReturn(response(AiMessage.from("", List.of(toolRequest))));
+        when(validator.validate(any(), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(false, "报告内容为空", null));
+
+        worker.runJob(1L);
+
+        verify(toolbox, never()).execute(anyLong(), any());
+        verify(toolbox, never()).parse(anyString(), anyString());
+        List<InvestigationStep> steps = capturedSteps();
+        assertEquals(List.of("THOUGHT", "THOUGHT"), steps.stream().map(InvestigationStep::getStepType).toList());
+        assertTrue(steps.get(0).getResultSummary().contains("强制收尾轮不提供工具"));
+        verify(taskMapper).markTerminated(eq(1L), eq("BUDGET_EXCEEDED"), eq("BUDGET_EXCEEDED"),
+                anyString(), anyLong(), any());
     }
 
     @Test
