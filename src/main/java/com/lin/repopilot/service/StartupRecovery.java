@@ -5,6 +5,7 @@ import com.lin.repopilot.mapper.CloneJobMapper;
 import com.lin.repopilot.mapper.CodeSymbolMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
+import com.lin.repopilot.mapper.InvestigationTaskMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -20,7 +21,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * On startup, marks jobs left in PENDING/CLONING (or PENDING/INDEXING for indexing) by a previous
  * process as FAILED. Stale index jobs keep their job row (with progress and every statistic column
  * zeroed) while their partial indexed_file / code_symbol / call_edge rows are deleted; previously
- * committed SUCCESS index versions are untouched. Orphaned snapshot workspaces are removed.
+ * committed SUCCESS index versions are untouched. Stale investigation tasks keep their task row
+ * (counters preserved), are marked FAILED / INVESTIGATION_FAILED and keep every recorded step so
+ * evidence collected before the restart remains visible. Orphaned snapshot workspaces are removed.
  * Runs when singletons are ready but before the embedded web server accepts requests, so jobs
  * created by new requests can never be mistaken for stale jobs.
  */
@@ -36,12 +39,14 @@ public class StartupRecovery implements SmartInitializingSingleton {
     private final IndexedFileMapper indexedFileMapper;
     private final CodeSymbolMapper codeSymbolMapper;
     private final CallEdgeMapper callEdgeMapper;
+    private final InvestigationTaskMapper investigationTaskMapper;
     private final TransactionTemplate transactionTemplate;
 
     public StartupRecovery(CloneJobMapper cloneJobMapper, SnapshotMapper snapshotMapper,
                            WorkspaceManager workspaceManager, IndexJobMapper indexJobMapper,
                            IndexedFileMapper indexedFileMapper, CodeSymbolMapper codeSymbolMapper,
-                           CallEdgeMapper callEdgeMapper, PlatformTransactionManager transactionManager) {
+                           CallEdgeMapper callEdgeMapper, InvestigationTaskMapper investigationTaskMapper,
+                           PlatformTransactionManager transactionManager) {
         this.cloneJobMapper = cloneJobMapper;
         this.snapshotMapper = snapshotMapper;
         this.workspaceManager = workspaceManager;
@@ -49,6 +54,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
         this.indexedFileMapper = indexedFileMapper;
         this.codeSymbolMapper = codeSymbolMapper;
         this.callEdgeMapper = callEdgeMapper;
+        this.investigationTaskMapper = investigationTaskMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -76,6 +82,12 @@ public class StartupRecovery implements SmartInitializingSingleton {
             callEdgeMapper.deleteByIndexJobId(staleId);
             codeSymbolMapper.deleteByIndexJobId(staleId);
             indexedFileMapper.deleteByIndexJobId(staleId);
+        }
+        int failedInvestigations = investigationTaskMapper.failStaleTasks(
+                "服务重启导致调查任务中断，未完成的调查已作废，已记录的步骤保留", now);
+        if (failedInvestigations > 0) {
+            log.warn("Marked {} stale investigation tasks as FAILED on startup; recorded steps were kept",
+                    failedInvestigations);
         }
         return indexJobMapper.failStaleJobs(
                 "服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理", now);

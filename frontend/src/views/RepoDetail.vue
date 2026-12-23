@@ -66,10 +66,11 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
+      <el-table-column label="操作" width="330" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" plain @click="goTree(row.id)">文件树</el-button>
           <el-button size="small" type="primary" @click="goIndex(row.id)">代码索引</el-button>
+          <el-button size="small" type="warning" plain @click="goInvestigation(row.id)">缺陷调查</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -158,6 +159,10 @@ function goTree(snapshotId: number) {
 
 function goIndex(snapshotId: number) {
   router.push(`/snapshots/${snapshotId}/index`)
+}
+
+function goInvestigation(snapshotId: number) {
+  router.push(`/snapshots/${snapshotId}/investigations`)
 }
 
 onMounted(load)

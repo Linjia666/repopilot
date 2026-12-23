@@ -139,3 +139,46 @@ CREATE TABLE IF NOT EXISTS call_edge (
     CONSTRAINT fk_call_edge_callee FOREIGN KEY (callee_symbol_id) REFERENCES code_symbol (id) ON DELETE CASCADE,
     CONSTRAINT fk_call_edge_file FOREIGN KEY (call_file_id) REFERENCES indexed_file (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS investigation_task (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    snapshot_id BIGINT NOT NULL,
+    index_job_id BIGINT NULL,
+    question VARCHAR(2000) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    model_name VARCHAR(100) NOT NULL,
+    max_steps INT NOT NULL DEFAULT 0,
+    max_duration_seconds INT NOT NULL DEFAULT 0,
+    step_count INT NOT NULL DEFAULT 0,
+    llm_rounds INT NOT NULL DEFAULT 0,
+    tool_call_count INT NOT NULL DEFAULT 0,
+    duplicate_call_count INT NOT NULL DEFAULT 0,
+    duration_ms BIGINT NULL,
+    error_code VARCHAR(40) NULL,
+    error_message VARCHAR(500) NULL,
+    report_json MEDIUMTEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME(3) NULL,
+    finished_at DATETIME(3) NULL,
+    PRIMARY KEY (id),
+    KEY idx_investigation_task_snapshot (snapshot_id, id),
+    KEY idx_investigation_task_status (status),
+    CONSTRAINT fk_investigation_task_snapshot FOREIGN KEY (snapshot_id) REFERENCES repository_snapshot (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS investigation_step (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    task_id BIGINT NOT NULL,
+    seq INT NOT NULL,
+    step_type VARCHAR(20) NOT NULL,
+    tool_name VARCHAR(50) NULL,
+    tool_args TEXT NULL,
+    result_summary TEXT NULL,
+    result_status VARCHAR(24) NULL,
+    evidence_refs TEXT NULL,
+    duration_ms BIGINT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_investigation_step_task_seq (task_id, seq),
+    CONSTRAINT fk_investigation_step_task FOREIGN KEY (task_id) REFERENCES investigation_task (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

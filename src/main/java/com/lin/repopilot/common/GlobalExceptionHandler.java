@@ -1,5 +1,6 @@
 package com.lin.repopilot.common;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -23,9 +24,15 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException e) {
+    public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException e,
+                                                                   HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri != null && uri.startsWith("/api/repositories")) {
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error(ErrorCode.INVALID_URL.name(), "请求体不是合法 JSON（需要 {\"url\": \"https://github.com/{owner}/{repo}\"}）"));
+        }
         return ResponseEntity.badRequest()
-                .body(ApiResponse.error(ErrorCode.INVALID_URL.name(), "请求体不是合法 JSON（需要 {\"url\": \"https://github.com/{owner}/{repo}\"}）"));
+                .body(ApiResponse.error(ErrorCode.INVALID_PARAMETER.name(), "请求体不是合法 JSON"));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

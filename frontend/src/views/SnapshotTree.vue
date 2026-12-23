@@ -4,6 +4,7 @@
       <el-button @click="goBack">返回仓库详情</el-button>
       <h2 class="page-title" style="margin: 0">文件树 · 快照 #{{ snapshotId }}</h2>
       <el-button type="primary" plain @click="goIndex">代码索引</el-button>
+      <el-button type="warning" plain @click="goInvestigation">缺陷调查</el-button>
     </div>
 
     <el-alert
@@ -156,6 +157,10 @@ function goBack() {
 
 function goIndex() {
   router.push(`/snapshots/${snapshotId}/index`)
+}
+
+function goInvestigation() {
+  router.push(`/snapshots/${snapshotId}/investigations`)
 }
 
 function openSource(path: string) {

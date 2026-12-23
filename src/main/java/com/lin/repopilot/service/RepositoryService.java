@@ -5,6 +5,7 @@ import com.lin.repopilot.common.ErrorCode;
 import com.lin.repopilot.config.AppProperties;
 import com.lin.repopilot.mapper.CloneJobMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
+import com.lin.repopilot.mapper.InvestigationTaskMapper;
 import com.lin.repopilot.mapper.RepositoryMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
 import com.lin.repopilot.model.dto.CloneJobView;
@@ -15,6 +16,7 @@ import com.lin.repopilot.model.dto.RepositoryView;
 import com.lin.repopilot.model.dto.SnapshotView;
 import com.lin.repopilot.model.entity.CloneJob;
 import com.lin.repopilot.model.entity.IndexJob;
+import com.lin.repopilot.model.entity.InvestigationTask;
 import com.lin.repopilot.model.entity.RepositoryEntity;
 import com.lin.repopilot.model.entity.RepositorySnapshot;
 import java.time.LocalDateTime;
@@ -32,6 +34,7 @@ public class RepositoryService {
     private final SnapshotMapper snapshotMapper;
     private final CloneJobMapper cloneJobMapper;
     private final IndexJobMapper indexJobMapper;
+    private final InvestigationTaskMapper investigationTaskMapper;
     private final UrlValidator urlValidator;
     private final GitHubApiClient githubApiClient;
     private final AppProperties properties;
@@ -42,6 +45,7 @@ public class RepositoryService {
 
     public RepositoryService(RepositoryMapper repositoryMapper, SnapshotMapper snapshotMapper,
                              CloneJobMapper cloneJobMapper, IndexJobMapper indexJobMapper,
+                             InvestigationTaskMapper investigationTaskMapper,
                              UrlValidator urlValidator,
                              GitHubApiClient githubApiClient, AppProperties properties,
                              @Qualifier("cloneJobExecutor") ThreadPoolTaskExecutor cloneJobExecutor,
@@ -51,6 +55,7 @@ public class RepositoryService {
         this.snapshotMapper = snapshotMapper;
         this.cloneJobMapper = cloneJobMapper;
         this.indexJobMapper = indexJobMapper;
+        this.investigationTaskMapper = investigationTaskMapper;
         this.urlValidator = urlValidator;
         this.githubApiClient = githubApiClient;
         this.properties = properties;
@@ -145,6 +150,12 @@ public class RepositoryService {
                 throw new BizException(ErrorCode.INDEX_IN_PROGRESS,
                         "仓库存在进行中的索引任务（job " + activeIndex.getId() + "，状态 " + activeIndex.getStatus()
                                 + "），拒绝删除");
+            }
+            InvestigationTask activeInvestigation = investigationTaskMapper.findActiveByRepositoryId(id);
+            if (activeInvestigation != null) {
+                throw new BizException(ErrorCode.INVESTIGATION_IN_PROGRESS,
+                        "仓库存在进行中的调查任务（task " + activeInvestigation.getId() + "，状态 "
+                                + activeInvestigation.getStatus() + "），拒绝删除");
             }
             List<RepositorySnapshot> snapshots = snapshotMapper.findByRepositoryId(id);
             for (RepositorySnapshot snapshot : snapshots) {

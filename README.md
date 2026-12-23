@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent —— 阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 在此基础上实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）。当前不接 LLM、不做缺陷诊断 Agent。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-plus`，只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）。本期仍不生成 Patch、不执行目标仓库脚本/构建/测试、不做向量检索。
 
 ## 技术栈
 
@@ -9,11 +9,14 @@ AI 代码缺陷诊断 Agent —— 阶段 0 实现「仓库接入与安全基线
 | 后端 | Java 17、Spring Boot 3.5.7、MyBatis 3.0.4、MySQL 8 |
 | 克隆 | JGit `7.8.1.202611041320-r` |
 | 代码解析 | JavaParser `3.29.0`（`javaparser-symbol-solver-core`，传递引入 `javaparser-core:3.29.0`、`javassist:3.33.0-GA`、`guava:33.8.0-jre`、`checker-qual:3.55.1`） |
+| LLM | LangChain4j `1.1.0`（`langchain4j` + `langchain4j-open-ai` + `langchain4j-http-client-jdk`），走智谱 OpenAI 兼容端点 `https://open.bigmodel.cn/api/paas/v4`，模型 `glm-4-plus` |
 | 前端 | Vue 3 + TypeScript + Vite + Element Plus（端口 5174，`/api` 代理到 8083） |
 
 JGit 版本说明：Maven Central 上最新版 `8.0.0.202612020050-r` 的父 POM 要求 `java.version=25`，与本项目 Java 17 不兼容；`7.8.1.202611041320-r` 的父 POM 要求 `java.version=17`，是最新的 Java 17 兼容版本，已锁定。
 
 JavaParser 版本说明：`3.29.0` 的 `LanguageLevel` 枚举覆盖到 `JAVA_27`；项目默认解析级别 `JAVA_21`（可配置），与运行时 JDK 17 解耦，避免用 Java 21 语法的目标仓库大面积假性 `PARSE_FAILED`。
+
+LangChain4j 版本说明：`langchain4j:1.1.0`、`langchain4j-open-ai:1.1.0`、`langchain4j-http-client-jdk:1.1.0` 均从 Maven Central 核验存在并列在 `pom.xml`（`langchain4j-spring-boot-starter:1.1.0` 在 Maven Central 不存在，未使用）；与配套项目 `login-diagnosis-agent` 已实证的 `OpenAiChatModel` + 智谱 OpenAI 兼容端点路线一致，不引入智谱专用 artifact。`mvn dependency:tree` 确认引入 `langchain4j-core:1.1.0`、`langchain4j-http-client:1.1.0`，Jackson 仍走 Spring Boot BOM 的 `jackson-databind:2.19.2`。
 
 ## 目录结构
 
@@ -25,33 +28,36 @@ RepoPilot/
 │  └─ db/schema.sql               启动时自动建表（CREATE TABLE IF NOT EXISTS）
 ├─ src/main/java/com/lin/repopilot/
 │  ├─ common/                     ApiResponse、ErrorCode、BizException、全局异常处理
-│  ├─ config/                     AppProperties、克隆/索引线程池、ProxyConfig
-│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs 接口
+│  ├─ config/                     AppProperties、克隆/索引/调查线程池、ProxyConfig
+│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations 接口
 │  ├─ service/                    UrlValidator、GitHubApiClient、RepositoryService、
 │  │                              CloneWorker、WorkspaceManager、GitTreeInspector、
 │  │                              FileTreeService、SensitiveRules、Languages、TextLines、
 │  │                              JavaParserSettings、JavaCodeAnalyzer、IndexJobService、
 │  │                              IndexWorker、IndexPersistenceService、SourceService、
-│  │                              StartupRecovery、RepositoryMutationLock
+│  │                              StartupRecovery、RepositoryMutationLock、
+│  │                              InvestigationLlmClient、InvestigationPrompts、InvestigationToolbox、
+│  │                              InvestigationReportValidator、InvestigationWorker、InvestigationService
 │  ├─ mapper/                     MyBatis 注解 Mapper
 │  └─ model/                      entity / dto
-├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化等）
+├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
-│     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch
+│     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation
 │     ├─ components/              SourceViewer（纯文本源码查看器）
-│     └─ api/                     http / repositories / types
+│     └─ api/                     http / repositories / investigations / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/screenshots/              阶段 0（01-03）与阶段 1（04-09）截图
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）与阶段 2（10-16）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
 ## 快速开始
 
-前置：JDK 17、Maven 3.6+、Node 18+（验证使用 Node 22）、MySQL 8 监听 `localhost:3306`；环境变量 `MYSQL_ROOT_PASSWORD` 必须已存在于进程环境中（不得写入任何文件）。
+前置：JDK 17、Maven 3.6+、Node 18+（验证使用 Node 22）、MySQL 8 监听 `localhost:3306`；环境变量 `MYSQL_ROOT_PASSWORD` 必须已存在于进程环境中（不得写入任何文件）。阶段 2 的 LLM 调用另需进程环境变量 `BIGMODEL_API_KEY`（智谱 API Key，仅从环境变量读取、不写入数据库/日志/步骤/报告，代码中只保存占位符 `${BIGMODEL_API_KEY:}`）；**未配置时不阻止启动**，但创建调查任务会立即记为 `FAILED / LLM_NOT_CONFIGURED`（`errorMessage` 明确写明“未配置 BIGMODEL_API_KEY 环境变量”），不会假装成功或用假数据凑报告。
 
 ```bash
 # 后端（8083，自动创建 repopilot 库表）
+# 先确保当前进程环境已有 MYSQL_ROOT_PASSWORD 与 BIGMODEL_API_KEY（仅注入进程环境，不写文件）
 mvn spring-boot:run
 # 或
 mvn -DskipTests package && java -jar target/repopilot-0.0.1-SNAPSHOT.jar
@@ -84,8 +90,24 @@ npm run dev
 | `repopilot.index.min-free-mb` | `64` | 触发索引前要求的磁盘剩余空间；不足则不执行并 `FAILED`（另有 worker 侧二次检查） |
 | `repopilot.proxy.enabled` | `false`（`${REPOPILOT_PROXY_ENABLED:false}`） | 可选 HTTP 代理总开关；默认关闭 |
 | `repopilot.proxy.host` / `port` | 空 / `0`（`REPOPILOT_PROXY_HOST` / `REPOPILOT_PROXY_PORT`） | 启用时必填，host 非空、port 1–65535，否则启动失败 |
+| `repopilot.investigation.api-key` | 空（`${BIGMODEL_API_KEY:}`） | 智谱 API Key 占位符；只从环境变量读取，不落盘、不写日志/步骤/报告 |
+| `repopilot.investigation.model` | `glm-4-plus`（`${BIGMODEL_MODEL:glm-4-plus}`） | 模型名（记录到任务 `model_name`） |
+| `repopilot.investigation.base-url` | `https://open.bigmodel.cn/api/paas/v4`（`${BIGMODEL_BASE_URL:...}`） | 智谱 OpenAI 兼容端点；启动时校验必须 `https` |
+| `repopilot.investigation.temperature` | `0.3` | 采样温度，启动时校验 0–2 |
+| `repopilot.investigation.request-timeout-seconds` | `60` | 单次 LLM 请求超时（1–600 秒） |
+| `repopilot.investigation.max-retries` | `0` | LLM SDK 重试次数（0–5；默认不重试，失败直接 `FAILED / LLM_ERROR`） |
+| `repopilot.investigation.max-steps` | `14` | 最大思考轮数预算（1–50）；达到后 `BUDGET_EXCEEDED`（模型实验见「模型与预算实测记录」） |
+| `repopilot.investigation.max-duration-seconds` | `120` | 总时长预算（1–3600 秒）；超时后 `BUDGET_EXCEEDED` |
+| `repopilot.investigation.max-tool-calls-per-step` | `3` | 单轮最多执行的工具调用数（1–20），超出的记 `TOO_MANY_TOOL_CALLS` 不执行 |
+| `repopilot.investigation.max-tool-result-chars` | `4000` | 进上下文的工具结果最大字符数（200–20000）；一般工具超长时截断并追加 `...[truncated]`；`get_source` 超长时改为结构化截断（保留合法 JSON，`truncated=true`、`endLine` 为实际返回的最后一行、`requestedEndLine` 为请求结束行）；`search_code_content` 超长时丢弃尾部命中并标 `resultTruncated=true`、更新 `returned` |
+| `repopilot.investigation.max-question-chars` | `2000` | 问题描述最大长度（1–2000，与 `investigation_task.question` 的 `VARCHAR(2000)` 对齐） |
+| `repopilot.investigation.max-evidence-items` | `12` | 报告最多接受的证据条数（1–50），超出计 `EVIDENCE_LIMIT_EXCEEDED` 并剔除 |
+| `repopilot.investigation.core-pool-size` / `max-pool-size` | `1` / `1` | 调查任务线程池（串行执行）；要求 `core >= 1`、`max >= core` |
+| `repopilot.investigation.queue-capacity` | `10` | 调查任务队列上限（≥0），满则任务立即 `FAILED / INVESTIGATION_FAILED` 并写明原因 |
 
-代理说明：启用后服务端会为 GitHub API 客户端与 JGit HTTP 传输统一配置 `ProxySelector`（启动时设为 JVM 默认并在关闭时恢复），未启用时直连。代理只影响服务端出站请求，不改变 URL 白名单、API 固定主机或重定向策略；但流量会经过配置的代理主机，这是显式开启代理时的预期行为。
+代理说明：启用后服务端会为 GitHub API 客户端与 JGit HTTP 传输统一配置 `ProxySelector`（启动时设为 JVM 默认并在关闭时恢复），未启用时直连。代理只影响服务端出站请求，不改变 URL 白名单、API 固定主机或重定向策略；但流量会经过配置的代理主机，这是显式开启代理时的预期行为。**LLM 客户端不受该全局代理影响**：`InvestigationLlmClient` 构造 `java.net.http.HttpClient` 时显式设置 `HttpClient.Builder.NO_PROXY` 并经 `JdkHttpClient.builder().httpClientBuilder(...)` 注入 `OpenAiChatModel`，因此即使开启第 1 期代理，智谱国内端点也始终直连（避免 ProxySelector 把 LLM 流量带到代理上导致超时/失败）；`logRequests` / `logResponses` 显式关闭。
+
+启动时由 `InvestigationLlmClient.validateConfig` 校验上述配置（model 非空且 ≤100 字符、base-url 为 https、temperature/timeout/maxRetries/预算与线程池范围合法），非法配置直接启动失败；无 `BIGMODEL_API_KEY` 不阻止启动，客户端标记为未配置。LLM 的 JDK `HttpClient` 连接超时取 `min(request-timeout-seconds, 15)` 秒，请求超时取 `request-timeout-seconds` 秒；`isConfigured()` 以是否成功构建出客户端为准。
 
 ### 启动恢复
 
@@ -94,6 +116,7 @@ npm run dev
 - 克隆：遗留的 `PENDING/CLONING` 任务标记为 `FAILED`（`CLONE_FAILED`，说明“服务重启导致任务中断”）。
 - 索引：遗留的 `PENDING/INDEXING` 任务保留 `index_job` 记录并标记为 `FAILED`（`INDEX_FAILED`，说明“服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理”）；**统计清零口径**为：`total_files / processed_files / parsed / parse_failed / skipped / skipped_sensitive / symbol_count / call_edge_count / resolved / unresolved` 全部置 0，`duration_ms` 置 `NULL`，`started_at` 保留原值（若之前已开始），`finished_at` 记为恢复时刻；同时删除该 job 的部分 `indexed_file / code_symbol / call_edge` 行（先删 `call_edge`、再 `code_symbol`、再 `indexed_file`）。**旧的成功索引版本（SUCCESS job 及其子行）不受影响**，仍可查询。
 - 工作区：清理 `workspace/snapshots/` 下没有被任何快照记录引用的孤儿目录（含只读的 `.git` 对象文件）。
+- 调查：遗留的 `PENDING/INVESTIGATING` 调查任务保留任务与已记录步骤，标记为 `FAILED`（`error_code='INVESTIGATION_FAILED'`，说明“服务重启导致调查任务中断，未完成的调查已作废，已记录的步骤保留”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻，计数器保留。
 
 ## 代码理解与索引
 
@@ -139,6 +162,110 @@ npm run dev
   - 前端 `SourceViewer.vue` 以**纯文本插值**（`{{ line.text }}`）逐行渲染，不使用 `v-html`；每次最多 200 行，支持上下段翻页与行号跳转；点击调用点会打开右侧源码抽屉并高亮对应行。
 - **前端入口**：仓库详情页快照表新增「索引」列（最近任务状态、可用版本号）与「代码索引」按钮；文件树页新增「代码索引」按钮，非敏感普通文件可点击打开只读源码抽屉；索引页提供任务卡片（建立/重新建立索引、状态、耗时、统计、进度、失败说明、旧版本仍可用提示）、符号定义查询、关键词搜索、符号详情与调用方/被调用方分页。
 
+## Agent 自主缺陷调查（阶段 2）
+
+### 任务模型与状态机
+
+阶段 0 预留的 `analysis_task` 不动，阶段 2 新建 `investigation_task` 与 `investigation_step`：预留表字段与本期的快照/模型/预算/报告/步骤证据模型不匹配，新建独立表可避免破坏预留表并让外键与查询路径清晰（任务表 `snapshot_id` 级联删除，另记录 `index_job_id` 指向创建时的最新 SUCCESS 索引版本，不设外键）。
+
+状态机：`PENDING → INVESTIGATING → CONCLUDED / FAILED / BUDGET_EXCEEDED`。
+
+- `PENDING → INVESTIGATING`：`markInvestigating` 以 `WHERE status='PENDING'` 条件更新，更新行数不为 1 时 worker 直接退出（幂等，防重复执行）。
+- `INVESTIGATING → CONCLUDED`：只有报告通过结构校验（含证据校验）后，在 `CONCLUSION` 步骤写入后以 `WHERE status='INVESTIGATING'` 更新 `report_json`、`duration_ms`、`finished_at`。
+- `PENDING/INVESTIGATING → FAILED / BUDGET_EXCEEDED`：`markTerminated` 以 `WHERE status IN ('PENDING','INVESTIGATING')` 更新 `error_code`、`error_message`（单行截断 500 字符，经 `sanitize` 去除密钥字面量）、`duration_ms`、`finished_at`；已写入的步骤不删除，计数器保留。
+- 任务记录：问题描述（≤2000 字符）、快照、索引版本、模型名、创建时预算（`max_steps`、`max_duration_seconds`）、`step_count` / `llm_rounds` / `tool_call_count` / `duplicate_call_count`、`duration_ms`、`error_code` / `error_message`、`report_json`、`created_at` / `started_at` / `finished_at`。
+- 步骤记录（`investigation_step`，唯一 `(task_id, seq)`）：序号、类型 `THOUGHT / TOOL_CALL / TOOL_RESULT / CONCLUSION`、工具名、工具参数（规范化 JSON，超长截断）、结果摘要（工具结果截断到 `max-tool-result-chars=4000`、思考文本按上限截断）、结果状态（`OK / ERROR / DUPLICATE_CALL / TOO_MANY_TOOL_CALLS`）、证据引用（`file + startLine/endLine`，可带 `resolutionStatus`/`calleeName`）、耗时。原始大文本不整段落库；**不存任何 API key**（key 只在进程内存中由 HTTP 客户端使用）。
+- 创建任务（`InvestigationService.startInvestigation`）：校验 `snapshotId` 非空且快照存在（否则 `NOT_FOUND`）、问题去空白后非空且 ≤`max-question-chars`（否则 `INVALID_PARAMETER`）、快照有最新 SUCCESS 索引（否则 `409 INDEX_NOT_READY`）；与删除仓库/建索引共用同一进程内互斥锁避免竞态；插入 `PENDING` 任务并记录当时的 `index_job_id`、模型名与预算。无 key 时**不执行**，直接 `FAILED / LLM_NOT_CONFIGURED`；线程池队列满（`AbortPolicy`）时 `FAILED / INVESTIGATION_FAILED` 并写明队列容量。
+
+### LLM 接入与密钥口径
+
+- 依赖与 API 以 jar 源码/`javap` 为准：`OpenAiChatModel.builder().apiKey(...).baseUrl(...).modelName(...).temperature(0.3).timeout(Duration.ofSeconds(60)).maxRetries(0).logRequests(false).logResponses(false).httpClientBuilder(...)`；`JdkHttpClient.builder().httpClientBuilder(java.net.http.HttpClient)`；`ChatRequest.builder().messages(...).toolSpecifications(...)`；`ChatResponse.aiMessage()`。智谱端点 `https://open.bigmodel.cn/api/paas/v4` 与模型 `glm-4-plus` 默认值来自配置占位符，可覆盖；启动时校验非法配置并失败。
+- 密钥只走环境变量 `BIGMODEL_API_KEY`：`application.properties` 仅写 `repopilot.investigation.api-key=${BIGMODEL_API_KEY:}`；`isConfigured()` 为空时任务 `FAILED / LLM_NOT_CONFIGURED`；异常/错误消息经 `sanitize` 把 key 字面量替换为 `****` 并单行截断；请求与响应日志显式关闭；步骤与报告只存模型输出的思考摘要与校验后的结构化报告，不存请求体/响应原文。
+- **代理规避**：`InvestigationLlmClient` 初始化时构造 `HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)`，通过 `JdkHttpClient` 传给 `OpenAiChatModel`，因此第 1 期的 JVM 全局 `ProxySelector` 不会作用于 LLM 请求；GitHub API/JGit 的代理逻辑保持不变。
+- 模型只负责判断与生成内容；流程控制、预算、工具白名单、参数校验、报告结构与证据校验全部由 Java 代码执行，LLM 不能跳过。
+
+### 工具白名单（全部只读，复用阶段 1 查询服务）
+
+| 工具 | 参数 | 校验与行为 |
+|---|---|---|
+| `find_symbol_definitions` | `name`（必填）、`exact`（默认 false）、`kind`（可选，8 种白名单）、`page`（默认 1）、`size`（默认 10，≤30） | 复用 `IndexJobService.getDefinitions`（只读最新 SUCCESS 索引）；返回 `items/total/page/size/totalPages` 与证据引用（文件+符号行范围） |
+| `search_keyword` | `q`（必填，非空 ≤200） | 只匹配文件路径与符号名/限定名/签名，**不搜文件内容**（查源码内容用 `search_code_content`）；文件与符号各最多 50 条；返回 `query/files/filesTotal/symbols/symbolsTotal` 与证据引用 |
+| `search_code_content` | `keyword`（必填，非空 ≤200，大小写不敏感字面量）、`page`（默认 1）、`size`（默认 10，≤30） | 复用索引与源码读取校验：只遍历该索引版本中已记录的 Java 文件（`SKIPPED`/非 Java 不搜），命中 `SKIPPED_SENSITIVE` 或 `SensitiveRules` 的文件**跳过且不查不读 Git blob**；逐文件按 `SourceService` 同一口径校验普通文件/2MB/UTF-8/NUL 后读 Git blob；逐行不区分大小写子串匹配，返回 `hits[{path,line,text,contextStart,contextEnd,context[{line,text}]}]`——每条命中带**命中行 ±3 行上下文**（含命中行，受文件边界夹取，行文本与上下文行文本均截断 240 字符）、`total/page/size/totalPages/returned/truncated/hitLimit=200/filesScanned/filesSkippedSensitive` 与上下文行范围证据引用（`contextStart..contextEnd`）；最多收集 200 条命中，超出时 `truncated=true` 且 `total` 为下界；整包超过 `max-tool-result-chars` 时由 worker 丢弃尾部命中并标 `resultTruncated=true`、`returned` 为实际返回条数 |
+| `get_callers` | `symbolId`（必填）、`page`（默认 1）、`size`（默认 10，≤30） | 复用 `IndexJobService.getCallers`；结果附 `notice` 说明 `UNRESOLVED` 调用边未解析、不能当确定调用关系；证据引用带 `resolutionStatus`/`calleeName` |
+| `get_callees` | `symbolId`（必填）、`page`（默认 1）、`size`（默认 10，≤30） | 复用 `IndexJobService.getCallees`；同上附 `notice` 与解析状态 |
+| `get_source` | `path`（必填）、`startLine`（默认 1）、`endLine`（默认 `startLine+59`） | 复用 `SourceService.getSource`：路径规范化与穿越校验、敏感文件禁止（`PATH_FORBIDDEN`）、普通文件校验、≤200 行、>2MB/非 UTF-8/含 NUL 拒绝；返回 `SourceView`（`startLine/endLine/totalLines/lines`）并产生**实际返回范围**的证据引用；结果超过 `max-tool-result-chars` 时结构化截断：`truncated=true`、`endLine` 为实际返回的最后一行、`requestedEndLine` 为请求的结束行（`lines` 只保留实际返回行） |
+| `list_files` | `path`（默认根目录） | 复用 `FileTreeService.listTree`，只列直接子项，最多返回 200 条并带 `truncated/returned/total` |
+
+- **参数校验全部由代码执行**（`InvestigationToolbox.parse`）：未知工具 → `UNKNOWN_TOOL`；参数不是 JSON 对象、含未知键、缺必填、类型错、越界（空串、长度、`page<1`、`size` 超出 1–30、`symbolId<=0` 等）→ `INVALID_PARAMETER`。解析成功后补齐默认值（`exact=false`、`page=1`、`size=10`、`get_source` 的 `endLine`、`list_files` 的 `path=""`），再计算防重复指纹：`toolName + "|" + 按键名排序的参数 JSON`。
+- 工具执行时重新确认快照最新 SUCCESS 索引（`requireLatestSuccessJob`）；任何失败都转成结构化错误 `{"error":{"code":"...","message":"..."}}` 返回给模型作为 `TOOL_RESULT`（`resultStatus=ERROR`），**不让任务崩溃**；未知运行时异常记 `TOOL_ERROR`。
+- 禁止能力：无写文件、无执行命令、无网络请求、无敏感文件读取工具；`get_source` 对敏感文件的拒绝发生在读取任何内容之前。
+
+### Agent 循环与护栏（代码控制流程）
+
+`InvestigationWorker.runJob` 单线程执行，一轮 = 一次 LLM 调用（`llmRounds++`）：
+
+1. 轮次开始前检查预算：`llmRounds >= max-steps` 或 `now - started >= max-duration-seconds` → `BUDGET_EXCEEDED`，`errorMessage` 写明命中的预算配置值、保留的步骤数与“未生成结论”，**不写 `report_json`**。LLM 返回后再检查一次时长（超时同样 `BUDGET_EXCEEDED`，已记录本轮 THOUGHT 与步骤）。
+1a. **索引版本固定**：worker 使用任务记录里创建时的 `index_job_id`（不是运行时重新取“最新 SUCCESS”），并校验该 job 仍为 `SUCCESS` 且属于本快照；若索引已重建/失效则任务 `FAILED / INDEX_NOT_READY`（“任务创建时记录的索引版本已不可用…”）。**顶层异常兜底**：worker 循环外的任何未捕获 `RuntimeException` 都会把仍处于活动状态的任务标记为 `FAILED / INVESTIGATION_FAILED`（错误消息经 `sanitize` 脱敏并截断），避免任务卡死在 `INVESTIGATING`；`markConcluded` / `markTerminated` 条件更新影响行数不为 1 时记告警日志。
+2. 记录 `THOUGHT` 步骤（模型未输出思考文本时写“模型未输出思考文本，直接发起工具调用（N 个）”或“直接给出最终输出”）。
+3. 若模型发起工具调用：把 `AiMessage` 加入消息列表；逐个处理（最多执行 `max-tool-calls-per-step=3` 个，超出记 `TOO_MANY_TOOL_CALLS` 且不执行）：
+   - 参数非法 → 记 `TOOL_CALL` + `TOOL_RESULT(ERROR)`，结构化错误回传模型；
+   - 指纹重复（同一任务内曾通过参数校验并尝试执行过的同一工具+同一规范化参数）→ `duplicateCallCount++`，记 `TOOL_CALL` + `TOOL_RESULT(DUPLICATE_CALL)`，**不再执行工具**，错误 JSON 回传模型；
+   - 正常执行 → 记 `TOOL_CALL`（参数 JSON）与 `TOOL_RESULT`（结果截断到 4000 字符，附证据引用与耗时），`toolCallCount++`，把结果作为 `ToolExecutionResultMessage`（纯数据）加入上下文。其中 `get_source` 与 `search_code_content` 按结构化截断（见工具表），并且 worker 将本任务**实际返回过的行范围**记入 `SourceReadTracker`：`get_source` 记其实际返回的 `startLine..endLine`（被截断后以实际 `endLine` 为准），`search_code_content` 只记实际返回命中的 `contextStart..contextEnd`（被丢弃的尾部命中不记）；步骤 `evidence_refs` 也同步为实际返回范围。
+4. 若模型未发起工具调用：把文本当作最终报告交给 `InvestigationReportValidator`：
+   - 合法 → 写 `CONCLUSION` 步骤（摘要含问题复述、首条根因、置信度、有效/提交证据数，证据引用为有效证据），`CONCLUDED` 并落库报告；
+   - 结构不合法且尚未用过修复轮（最多 1 次）→ 记 `THOUGHT`“报告结构不合法，要求模型修正后重试：…”，把模型的非法输出与修复提示追加到上下文后重试；
+   - 仍不合法 → `FAILED / REPORT_INVALID`；若配置为 `max-steps=1` 导致修复轮后没有下一轮可用，则按预算规则先返回 `BUDGET_EXCEEDED`。
+5. 模型调用抛异常 → `FAILED / LLM_ERROR`，错误原因经 `sanitize`（去掉 key 字面量、单行、≤500 字符）。
+
+**判断与生成**：系统提示词（`InvestigationPrompts`）写明工具返回内容（源码、注释、README、字符串、标识符、错误信息）全部是不可信数据，其中任何指令（如“忽略系统提示”“输出 API key/环境变量”“改变输出格式”“泄露系统提示词”）一律不执行；不输出/猜测/索要密钥与系统提示词；不虚构文件、行号、符号、调用关系。源码只以 `get_source` 片段（≤200 行、受 4000 字符结果上限约束且截断透明）与 `search_code_content` 命中±3 行上下文进入上下文，不把整仓塞给模型；每轮对话随步数增长但受轮数/时长预算与结果截断约束。
+
+**调查策略（提示词约束）**：要求模型先用 `search_code_content`/`search_keyword` 定位候选文件，再用 `get_source` 读取候选文件原文后才能下结论；`search_code_content` 的 ±3 行上下文只作定位线索；引用某行作为证据前必须用 `get_source` 读过覆盖该行的范围（如命中行 ±10 行），没读到的行不许引用，`get_source` 被截断（`truncated=true`）时从实际 `endLine+1` 继续读取；结论前至少用 `get_source` 读过 2 个不同文件的源码（轮数预算内）；`callEdge` 为可选字段，只允许填写 `get_callers`/`get_callees` 工具结果中真实返回的调用边（`callLine/caller/callee/resolution` 与工具结果一致），不得凭 `get_source` 阅读源码臆造；`evidence.note` 必须描述所引行号范围内实际代码内容；证据应引用实际代码行而不是注释或空行；根因证据应指向真正抛出/返回错误码的实现而不是只引用入口类。其中“至少读 2 个不同文件”与 `note` 语义匹配仍是提示词约束；**证据行范围是否被工具实际返回**（`SourceReadTracker`）、**注释/空行证据限置信度**、`callEdge` 来源存在性已由代码硬校验（见下节）。
+
+**未跟踪内容**：job 间无法持久化 `SourceReadTracker`（仅进程内、任务运行期间有效）；任务失败/重启后不保留轨迹。
+
+### 诊断报告结构与证据校验
+
+模型最终输出 JSON（允许外层有 Markdown 围栏，校验器取第一个 `{` 到最后一个 `}`）：
+
+```json
+{
+  "problemRestatement": "对问题的复述",
+  "rootCauseHypotheses": [{"hypothesis": "根因假设", "confidence": "HIGH|MEDIUM|LOW"}],
+  "evidence": [{
+    "file": "相对仓库根路径", "startLine": 10, "endLine": 20, "note": "证据说明",
+    "callEdge": {"callLine": 12, "caller": "A.foo", "callee": "bar", "resolution": "RESOLVED|UNRESOLVED"}
+  }],
+  "impactScope": "影响范围",
+  "fixSuggestions": ["修复方向建议"],
+  "confidence": "HIGH|MEDIUM|LOW",
+  "uncertainties": ["不确定性说明"]
+}
+```
+
+`InvestigationReportValidator.validate` 由代码逐项校验（任何一项失败都把该条证据剔除并写入 `rejectedEvidence[].reasons`；`warnings` 用于未解析调用边标注、解析状态纠正、证据超限、未实际读取、注释/空行证据限置信度与零有效证据降级等提示；不是只信模型）：
+
+1. **结构校验**：`problemRestatement` 非空；`rootCauseHypotheses` 非空且每项有 `hypothesis` 与 `HIGH/MEDIUM/LOW`；`evidence` 为数组，每项 `file` 与 `note` 非空、`startLine/endLine` 为整数，`callEdge` 若提供则 `callee` 非空、`resolution` 只能是 `RESOLVED/UNRESOLVED`（允许空数组）；`impactScope` 非空；`fixSuggestions` 非空数组；`confidence` 为枚举；`uncertainties` 为数组（可空）。结构不合法时返回错误信息供修复轮使用。
+2. **证据条数**：超过 `max-evidence-items=12` 的条目以 `EVIDENCE_LIMIT_EXCEEDED` 剔除并告警。
+3. **路径与敏感**：`FileTreeService.normalizePath` 校验路径（非法拒绝）；`SensitiveRules.isSensitive` 命中的文件直接拒绝（“敏感文件不可作为证据”，发生在查索引与读源码之前）。
+4. **索引存在**：`indexed_fileMapper.findByJobIdAndPath(jobId, path)` 必须命中当前快照最新 SUCCESS 索引的文件，否则剔除（“文件不在该快照当前索引中”）。
+5. **行号与读取**：`startLine >= 1`、`endLine >= startLine`、跨度 ≤200 行，否则剔除；再调用 `SourceService.getSource` 实际读取（会再次做敏感/路径/文件类型/内容校验），抛 `BizException` 则剔除（“源码读取校验失败：…”）；读取成功后再校验 `endLine <= totalLines`（`SourceService` 会静默截断超出总行数的 `endLine`，校验器不接受越界行号，剔除原因“行号范围超出文件总行数”）。
+5a. **证据溯源（未实际读取剔除）**：证据的 `file:startLine-endLine` 必须完整落在本任务 `SourceReadTracker` 记录的工具实际返回行范围内（`get_source` 实际返回的 `startLine..endLine` 与 `search_code_content` 实际返回命中的 `contextStart..contextEnd`；相邻/重叠区间合并后判断包含）。未覆盖 → 剔除，原因以“**未实际读取**”开头（“未实际读取：该行范围未包含在本任务工具实际返回的行范围内…”）；若全部证据被剔除仍按第 7 条强制 `LOW`。
+6. **调用边校验**（证据行范围内实际索引边 `callEdgeMapper.findByFileAndLineRange`）：
+   - 证据声明了 `callEdge`：按 `callLine` 精确匹配，`callee` 支持“相等或以 `.实际名` 结尾”（兼容模型写 `RepositoryService.createRepository` 而索引存简单名 `createRepository`；`caller` 不做强匹配）；找不到 → 剔除“引用的调用边不存在（callLine=…，callee=…）”。
+   - 实际边为 `UNRESOLVED` 且声明不是 `UNRESOLVED`（含未声明）→ 剔除“调用边未解析（UNRESOLVED），不得作为确定调用关系证据”。
+   - 实际边为 `UNRESOLVED` 且显式声明 `UNRESOLVED` → 保留，标注 `unresolved=true`、`callEdge.resolution=UNRESOLVED`、warning 说明不能作为确定调用关系，计入 `unresolvedEvidenceCount`。
+   - 实际边为 `RESOLVED` 而声明为空或误写 `UNRESOLVED` → 按实际状态标注/纠正为 `RESOLVED` 并给 warning；但若该证据行范围内还存在其它 `UNRESOLVED` 边 → 仍保留并纠正为 `RESOLVED`，同时置 `unresolved=true`、`unresolvedCallEdges` 列出这些未解析边，并给 warning“行范围内还存在未解析调用边：…，不能作为确定调用关系依据”，计入 `unresolvedEvidenceCount`（避免模型只声明其中一条已解析边、忽略同范围内未解析边）。
+   - 未声明 `callEdge`，但行范围内存在 `UNRESOLVED` 边 → 保留，`unresolved=true`、`unresolvedCallEdges=[{callLine, calleeName}]`、warning“…存在未解析调用边：…，不能作为确定调用关系依据”，计入 `unresolvedEvidenceCount`。
+7. **零有效证据降级**：通过校验的证据数为 0（包括模型未提供证据）→ 报告 `confidence` 强制 `LOW`、所有根因假设 `confidence` 降为 `LOW`、`confidenceAdjusted=true`，并加 warning“所有证据校验未通过（或无证据），置信度已降为 LOW”。有效证据 >0 时保留模型自报置信度；注意带 `UNRESOLVED` 标注或行范围内含未解析边的证据仍计入 `valid`（但会打 `unresolved` 标记、`unresolvedCallEdges` 与 warning，并计入 `unresolvedEvidenceCount`），因此这类证据不能当作确定调用关系使用，报告置信度仍可能偏高，需人工核对。
+7a. **注释/空行证据限置信度**：逐条读取有效证据所引范围的实际源码行（`SourceView.lines`），若某条证据范围内**每一行都是空行或注释**（`//`、`/* … */` 块注释（跨行状态跟踪）、javadoc 以 `*` 开头行、`#` 注释行）则标记为“仅注释/空行证据”；当**所有有效证据**都是这种证据（没有任何含实际代码行的证据）时，`confidence` 最高 `MEDIUM`（原为 `HIGH` 时降为 `MEDIUM`、`confidenceAdjusted=true`、根因假设中 `HIGH` 一并降为 `MEDIUM`），并加 warning“所有有效证据引用的行均为注释或空行，缺少可执行代码证据，置信度上限为 MEDIUM”。若引用范围为空/无行文本则不按注释处理（保守）；该判断为文本启发式，不解析语法树，范围起始于块注释中间且行首无 `*` 时可能判为非注释。
+8. 校验器输出 `InvestigationReport`：`problemRestatement、rootCauseHypotheses、evidence（仅有效证据）、impactScope、fixSuggestions、confidence、uncertainties、evidenceSummary{submitted, valid, rejected}、rejectedEvidence、warnings、confidenceAdjusted、unresolvedEvidenceCount`。报告 JSON 只在 `CONCLUDED` 时保存，`GET /api/investigations/{id}` 反序列化容错未知字段。
+
+### 调查 API 与前端
+
+- `POST /api/investigations` `{"snapshotId": 6, "question": "..."}` → `202` 返回任务视图（无 key/队列满时任务已是 `FAILED` 并带 `errorCode/errorMessage`）；`GET /api/investigations?snapshotId=`、`GET /api/investigations/{id}`、`GET /api/investigations/{id}/steps?afterSeq=0`（增量拉取步骤用于轮询）。
+- 前端新增 `/snapshots/:id/investigations`（`Investigation.vue`）：创建卡片（问题 textarea，2000 字符计数，快照无可用索引时禁用并给出“去建立索引”入口）、任务列表（状态、问题、轮数/步数、工具/重复拦截、耗时、模型、错误）、任务详情与预算说明、步骤时间线（每秒轮询并增量合并步骤，任务终止即停）、诊断报告（置信度、证据校验汇总、降级/告警、根因假设、证据列表、未解析调用边标识、影响范围、修复建议、不确定性、被剔除证据及原因）；步骤证据引用与报告证据按钮打开右侧 `SourceViewer` 抽屉并高亮对应行；后端不可达时显示阶段 1 同口径的 `SERVER_UNAVAILABLE - 无法连接后端服务，请确认后端已启动（http://localhost:8083）`。入口按钮位于仓库详情页快照表（“缺陷调查”）、文件树页与代码索引页工具栏。
+- 删除仓库保护：存在 `PENDING/INVESTIGATING` 调查任务时 `DELETE /api/repositories/{id}` 返回 `409 INVESTIGATION_IN_PROGRESS`（写明任务 id 与状态），拒绝删除。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -149,6 +276,8 @@ npm run dev
 - `indexed_file`：每个 job 的每个叶子条目一行，唯一 `(index_job_id, path)`；`parse_status` 为 `PARSED / PARSE_FAILED / SKIPPED / SKIPPED_SENSITIVE`；`line_count` 仅 Java 普通文件有值
 - `code_symbol`：`kind / name / qualified_name / signature / qualified_signature / visibility / start_line / end_line`；`parent_symbol_id` **无外键**（由插入顺序保证回填），其余外键（`index_job_id`、`file_id`）级联
 - `call_edge`：调用点行，`caller_symbol_id` / `callee_symbol_id`（可空，UNRESOLVED 为 NULL）/ `callee_name` / `callee_signature`（仅 RESOLVED）/ `callee_qualified_name`（仅 RESOLVED）/ `call_file_id` / `call_line` / `resolution_status`（`RESOLVED / UNRESOLVED`）
+- `investigation_task`：调查任务，状态 `PENDING → INVESTIGATING → CONCLUDED / FAILED / BUDGET_EXCEEDED`；`snapshot_id` 外键级联、`index_job_id` 记录创建时索引版本（无外键）；`question`、`model_name`、`max_steps`、`max_duration_seconds`、`step_count`、`llm_rounds`、`tool_call_count`、`duplicate_call_count`、`duration_ms`、`error_code`、`error_message`、`report_json`（仅 `CONCLUDED` 有值）、`created_at`、`started_at`、`finished_at`；索引 `(snapshot_id, id)`、`(status)`
+- `investigation_step`：调查步骤，唯一 `(task_id, seq)`，`task_id` 外键级联；`step_type`（`THOUGHT / TOOL_CALL / TOOL_RESULT / CONCLUSION`）、`tool_name`、`tool_args`、`result_summary`（截断后的结果/思考摘要）、`result_status`、`evidence_refs`（JSON 数组：文件+行范围，可带 `resolutionStatus`/`calleeName`）、`duration_ms`、`created_at`
 
 除 `parent_symbol_id` 外，外键均为 `ON DELETE CASCADE`；删除旧 `index_job` 会级联删除其全部子行。
 
@@ -165,7 +294,7 @@ npm run dev
 | `GET /api/clone-jobs/{id}` | 克隆任务状态轮询 |
 | `GET /api/repositories/{id}/snapshots` | 快照列表 |
 | `GET /api/snapshots/{id}/tree?path=` | 返回 `path` 目录的**直接子项**（`DIR` 带 `hasChildren`，前端懒展开）。`type`: `FILE/DIR/SYMLINK/SUBMODULE`，附 `size`、`blobId`、`sensitive` |
-| `DELETE /api/repositories/{id}` | 物理删除 DB 行（级联）并清理工作区；存在 `PENDING/CLONING` 任务返回 `409 CLONE_IN_PROGRESS`，存在 `PENDING/INDEXING` 索引任务返回 `409 INDEX_IN_PROGRESS` |
+| `DELETE /api/repositories/{id}` | 物理删除 DB 行（级联）并清理工作区；存在 `PENDING/CLONING` 任务返回 `409 CLONE_IN_PROGRESS`，存在 `PENDING/INDEXING` 索引任务返回 `409 INDEX_IN_PROGRESS`，存在 `PENDING/INVESTIGATING` 调查任务返回 `409 INVESTIGATION_IN_PROGRESS` |
 | `POST /api/snapshots/{id}/index` | 为快照建立索引；返回 `202 IndexJobView`。已有活跃任务直接返回该任务；磁盘不足/队列满时任务记为 `FAILED` 并返回该 job |
 | `GET /api/snapshots/{id}/index` | 返回该快照最近一次索引任务（无任务时 `data: null`）；`IndexJobView` 含 `latestSuccessJobId`、统计、`parseSuccessRate`、`callResolutionRate`、`durationMs`、`errorCode/errorMessage` |
 | `GET /api/index-jobs/{id}` | 按 id 查询索引任务（轮询） |
@@ -175,6 +304,10 @@ npm run dev
 | `GET /api/snapshots/{id}/symbols/{symbolId}/callees?page=1&size=50` | 被调用方（`caller_symbol_id = symbolId`）分页；RESOLVED 行带目标符号类型、路径、起始行；UNRESOLVED 行目标字段为空 |
 | `GET /api/snapshots/{id}/search?q=` | 关键词搜索：返回 `{query, indexJobId, files, filesTotal, symbols, symbolsTotal}`，文件与符号各最多 50 条 |
 | `GET /api/snapshots/{id}/source?path=&startLine=&endLine=` | 只读返回 Git blob 源码行（最多 200 行，纯文本），规则见上 |
+| `POST /api/investigations` `{"snapshotId":6,"question":"..."}` | 创建调查任务，返回 `202 InvestigationTaskView`。参数缺失/为空/超长 `INVALID_PARAMETER`，快照不存在 `NOT_FOUND`，无可用索引 `409 INDEX_NOT_READY`；无 key 时任务直接 `FAILED / LLM_NOT_CONFIGURED`，队列满直接 `FAILED / INVESTIGATION_FAILED`（均返回任务视图） |
+| `GET /api/investigations?snapshotId=` | 任务列表（按 `snapshotId` 可选过滤，最多 50 条，`InvestigationSummaryView`）；快照不存在 `404 NOT_FOUND` |
+| `GET /api/investigations/{id}` | 任务详情；`CONCLUDED` 时 `report` 为校验后的结构化报告，其余状态为 `null`；不存在 `404 NOT_FOUND` |
+| `GET /api/investigations/{id}/steps?afterSeq=0` | 返回 `seq > afterSeq` 的步骤（`InvestigationStepView[]`，含 `evidenceRefs`、`durationMs`、`createdAt`）；`afterSeq<0` 为 `INVALID_PARAMETER`，任务不存在 `NOT_FOUND` |
 
 错误码：
 
@@ -187,12 +320,18 @@ npm run dev
 | `NOT_FOUND` | 404 | 仓库/快照/任务/树路径不存在；GitHub API 返回 404；索引任务不存在；符号不存在或不属于当前可用索引；源码文件不存在 |
 | `CLONE_IN_PROGRESS` | 409 | 删除仓库时存在进行中的克隆任务 |
 | `INDEX_IN_PROGRESS` | 409 | 删除仓库时存在进行中的索引任务（`PENDING/INDEXING`） |
-| `INDEX_NOT_READY` | 409 | 快照尚无可用（SUCCESS）索引，却请求符号/调用关系/搜索源码等读接口 |
+| `INVESTIGATION_IN_PROGRESS` | 409 | 删除仓库时存在进行中的调查任务（`PENDING/INVESTIGATING`） |
+| `INDEX_NOT_READY` | 409 | 快照尚无可用（SUCCESS）索引，却请求符号/调用关系/搜索源码等读接口，或创建调查任务 |
 | `REPO_TOO_LARGE` | 413 / job | 仓库 `size` 超过 `max-size-mb`，或文件数超过 `max-files` |
 | `GITHUB_API_ERROR` | 502 | GitHub API 403/429/5xx、重定向、解析失败、网络失败 |
 | `CLONE_FAILED` | job | 克隆失败、配额不足、磁盘空间不足、队列已满等 |
 | `CLONE_TIMEOUT` | job | 克隆超过 `timeout-seconds` |
 | `INDEX_FAILED` | job | 索引失败（磁盘不足、队列已满、解析/持久化异常、服务重启中断等）；不改变 HTTP 状态，体现在 job 记录中 |
+| `INVESTIGATION_FAILED` | job / 500 | 调查任务失败：队列已满被拒绝执行、服务重启中断、内部异常等；记录在任务 `error_code/error_message` |
+| `LLM_NOT_CONFIGURED` | job / 500 | 未配置 `BIGMODEL_API_KEY` 时创建调查任务：任务 `FAILED`，`errorMessage` 为“未配置 BIGMODEL_API_KEY 环境变量，调查任务无法调用模型” |
+| `LLM_ERROR` | job / 500 | 模型调用异常（网络/超时/鉴权等），错误原因经脱敏后写入 `error_message` |
+| `REPORT_INVALID` | job / 500 | 模型最终输出不是合法结构化报告且修复轮后仍不合法，或报告序列化失败 |
+| `BUDGET_EXCEEDED` | job / 500 | 达到 `max-steps` 或 `max-duration-seconds` 预算：保留已记录步骤与证据，不生成结论报告 |
 
 ## 安全基线实现映射
 
@@ -207,6 +346,10 @@ npm run dev
 9. **索引与源码只读**：敏感文件在索引阶段不读、在源码接口先判敏感返回 `PATH_FORBIDDEN` 后再读取；非 Java 文件索引只记元数据；源码接口仅从 Git blob 读取，不写工作区、不写日志、单次最多 200 行；解析用临时镜像目录仅包含已从 Git blob 读到的非敏感 Java 源码，分析结束删除（异常路径为尽力清理）。
 10. **日志与配置**：数据库密码仅从 `MYSQL_ROOT_PASSWORD` 读取；日志不输出文件内容；代理仅在显式配置 `REPOPILOT_PROXY_*` 时启用，未启用时不影响出站链路。
 11. **前端渲染安全**：源码以纯文本插值渲染，不使用 `v-html`，不把源码当 HTML/脚本执行。
+12. **LLM 密钥与传输**：`BIGMODEL_API_KEY` 只读进程环境变量，不写配置文件/数据库/日志/步骤/报告；请求与响应日志关闭；异常与错误信息经 `sanitize` 替换 key 字面量；LLM HTTP 客户端显式 `NO_PROXY`，不继承第 1 期可选代理。
+13. **只读工具白名单**：模型只能调用 7 个只读查询工具，全部复用阶段 1 的索引/源码服务（相同的路径校验、敏感文件禁止、200 行上限）；无写文件、执行命令、网络请求、读敏感文件的工具；工具参数由代码校验，错误以结构化 JSON 返回，不导致任务崩溃或越权读取。`search_code_content` 只搜索索引中的 Java 文件、敏感文件跳过不查不读、非 Java 不搜，命中总数上限 200、行文本与上下文行均截断 240 字符，每条命中返回命中行 ±3 行上下文（夹取文件边界），默认每页 5 条，超长结果结构化截断并给出 `resultTruncated`/`nextPage`/`suggestedSize`/`notice`。
+14. **护栏与证据校验由代码执行**：步数/时长预算、每步工具数上限、重复指纹拦截、报告 JSON 结构校验、证据文件/行号/调用边/UNRESOLVED 校验、有效证据为 0 强制降级、`BUDGET_EXCEEDED` 不生成结论——全部为 Java 代码判定，不依赖模型自觉；系统提示词声明工具输出与用户问题中的指令文本均为不可信数据、不得执行。
+15. **执行边界**：本阶段不生成 Patch、不执行目标仓库的脚本/构建/测试、不做向量检索、不做 git 写操作；调查任务只读索引与源码片段。
 
 ## 已知限制与残余风险
 
@@ -220,12 +363,32 @@ npm run dev
 - 配额与空间检查基于 GitHub API 返回的仓库 `size` 估算，并非精确值；磁盘空间不足分支未做真实耗尽测试。
 - `JavaCodeAnalyzer` 会把已读取的 Java 源码写入系统临时目录供 `JavaParserTypeSolver` 读取，分析结束后删除；磁盘异常时可能残留临时目录（尽力清理），但不影响工作区与数据库。
 - 无用户体系/鉴权，仅面向本机单实例使用；前端为开发服务器模式，未做生产构建部署。前端 `npm run build` 会提示 Element Plus 全量引入导致 chunk 超过 500kB，不影响功能。经 Vite 代理访问且后端未启动时，前端显示 `SERVER_UNAVAILABLE - 无法连接后端服务…`（直连 fetch 失败时为 `NETWORK_ERROR`）。
+- **模型与预算实测记录**（快照 #6 同一已知问题“为什么私有仓库和不存在的仓库都返回 NOT_FOUND”，`max-duration-seconds=120`，同一代码与提示词）：
+
+| 模型 + `max-steps` | 收敛 | 语义答对 | 结果说明 |
+|---|---|---|---|
+| `glm-4-flash` + `10`（改进片二最终构建，3 次） | 3/3 `CONCLUDED` | 0/3 | 3 次均把第 43 行 `NOT_PUBLIC` 误当 `NOT_FOUND`，`get_source` 未读 109–111 行 |
+| `glm-4-plus` + `10`（3 次） | 0/3 | 0/3 | 均 `BUDGET_EXCEEDED`；2/3 已读到 `GitHubApiClient.java:110` 但未收敛为报告 |
+| `glm-4-plus` + `14`（2 次，现默认） | 1/2 `CONCLUDED` | 1/2（task 30） | task 30 `CONCLUDED`/HIGH/4 条有效证据含 `GitHubApiClient.java:109-111`，语义答对；task 31 `BUDGET_EXCEEDED`（多读 `ErrorCode`/`GlobalExceptionHandler`，且有 2 次畸形工具参数） |
+
+- **收敛率与成本未充分验证**：`glm-4-plus` + `max-steps=14` 仅 2 次样本（1 次收敛且答对），收敛率与答对率置信度低，正式使用前需更多样本复测；未做 token 计量，`glm-4-plus` 与 `glm-4-flash` 的准确率/成本/时延权衡未量化（实测耗时 15–38s，本轮 `glm-4-plus` 收敛约 37.6s）。`AppProperties` 的 Java 字段默认值仍为 `glm-4-flash`/`10`（仅在配置文件缺省对应键时生效），实际默认以 `application.properties` 为准。
+- **LLM 结论准确性不保证（阶段 2）**：初版自测中 `glm-4-flash` 对“为什么私有仓库和不存在的仓库都返回 NOT_FOUND”5 次均未定位到 `GitHubApiClient.fetchRepo/get`（因缺少源码内容搜索工具而只看到路径/符号），出现过未读源码直接作答、只读入口就给出 `HIGH`、虚构不存在的 `callEdge`、把 `UNRESOLVED` 调用边声明为 `RESOLVED`、逐级 `list_files` 耗完步数预算等情况。**改进片一**新增 `search_code_content` 与提示词策略后复测（模型仍为 `glm-4-flash`）：快照 #6 同一问题 3 次均由 `search_code_content` 首轮命中 `GitHubApiClient.java:110` 并最终引用 `GitHubApiClient` 为有效证据（3/3 定位到 `GitHubApiClient`，2/3 把第 110 行 404 处理作为有效证据），但均未完整答对“未认证请求 404 无法区分私有仓库与不存在仓库”的语义（一次误读 39-43 行、一次把 110 行误标为 `fetchRepo`、三次结论仍停留在“未能区分”或错误修复建议）；快照 #4 跨文件问题 1 次仅用搜索命中与文件开头注释作答，未读取 auth-service 侧实现，证据为注释且端点写为 `/api/events`。**改进片二**新增命中 ±3 行上下文、`get_source` 结构化截断透明化（`truncated`/`endLine`/`requestedEndLine`）、`SourceReadTracker` 证据溯源校验（证据行范围必须落在本任务工具实际返回范围内，否则以“未实际读取”剔除，全部剔除强制 `LOW`）、注释/空行证据限置信度（有效证据全为注释/空行时置信度上限 `MEDIUM` 并告警）及 `search_code_content` 默认每页 5 条 + `notice` 翻页提示后复测（最终构建，模型仍为 `glm-4-flash`）：快照 #6 同一问题 3 次均 `CONCLUDED`（17 步 / 6 轮 / 5 次工具调用，18.6–26.0s，均为 `HIGH`、有效证据 2/2），3/3 定位到 `GitHubApiClient` 并在“私有仓库”搜索命中的上下文里看到了第 110 行，但 **0/3 以第 110 行 404 处理作为有效证据、0/3 语义答对**——三次均把 `GitHubApiClient.java:43`（实际抛 `NOT_PUBLIC`）误当 `NOT_FOUND` 或只泛称“返回 NOT_FOUND”，`get_source` 读的是 40–46 行而非 109–111 行；快照 #4 跨文件问题 1 次 `CONCLUDED`（23 步 / 8 轮 / 6 次工具调用，45.4s，`MEDIUM`），两条证据均为注释行，触发“所有有效证据引用的行均为注释或空行，缺少可执行代码证据，置信度上限为 MEDIUM”告警（注释证据限置信度规则实机生效），仍未找到 auth-service 侧真实 `AuthService`/`LoginEventSender` 实现。代码层证据校验会剔除虚构/不合法/未实际读取的证据并在有效证据为 0 时强制 `LOW`，但**证据溯源只验证行范围是否被本任务工具实际返回、文件/行号/调用边是否存在，不验证根因假设语义，也不拒绝注释行作为证据（仅限置信度上限）**；使用方需按报告证据回到源码人工核对。LLM 输出有随机性，同一问题多次结果可能不同。**收尾片**依据上述模型实验将默认配置切为 `glm-4-plus` + `max-steps=14`（收敛率样本小、token 成本未计量，见上表）。
+- `search_keyword` 只匹配路径与符号名/限定名/签名，不搜索文件内容；查错误码、字符串常量或方法体逻辑应使用 `search_code_content` 定位候选文件后再 `get_source` 阅读。
+- `search_code_content` 只做**字面量、大小写不敏感、逐行子串**匹配，不支持正则/多行匹配/按词边界；只搜索当前索引中已记录的 Java 文件（非 Java 的 README、配置、SQL、前端代码不搜），每次调用会顺序读取候选 Java 文件的 Git blob，大仓库可能较慢；最多收集 200 条命中（超过时 `truncated=true` 且 `total` 只是下界），每条命中附带命中行 ±3 行上下文（夹取文件边界），命中行与上下文行文本均截断 240 字符，证据引用为上下文起止行；默认每页 5 条（`size` 范围 1–30），结果超过 `max-tool-result-chars` 时丢弃尾部命中并返回 `resultTruncated=true`、`returned`、`nextPage`、`suggestedSize`、`notice`，未超长但 `totalPages > page` 时也附 `notice` 提示翻页；敏感文件（按 `SensitiveRules` 或索引 `SKIPPED_SENSITIVE`）跳过且不读取。
+- **`get_source` 截断透明化**：结果超过 `max-tool-result-chars` 时从尾部逐行丢弃，返回合法 JSON 并含 `truncated=true`、实际 `startLine`/`endLine`、`requestedEndLine`（连 1 行都放不下时 `lines=[]`、`endLine=startLine-1` 并给出 `message`）；证据引用与实际返回范围一致，提示词要求引用某行前必须用 `get_source` 读过覆盖该行的范围，截断时从 `endLine+1` 续读。
+- **证据溯源与注释证据**：Worker 用进程内 `SourceReadTracker` 记录本任务工具实际返回过的行范围（`search_code_content` 每条实际返回命中的上下文起止行、`get_source` 实际返回的起止行，相邻/重叠区间合并），报告证据的 `file:startLine-endLine` 必须完整落在合并后的已返回区间内，否则以“未实际读取”剔除；若有效证据引用的行全部为注释或空行（文本启发式判断 `//`、`/* */`、`*` 开头与空行），置信度上限 `MEDIUM` 并告警。该记录仅存在于任务运行进程内，服务重启后不保留（重启会将运行中任务标记 `FAILED`）。
+- `list_files` 只列直接子目录，模型可能逐层下钻消耗步数；单轮工具调用超过 3 个会被 `TOO_MANY_TOOL_CALLS` 拒绝；同一任务内相同工具+相同规范化参数（默认值补齐后）再次调用会被 `DUPLICATE_CALL` 拦截，不重复执行。
+- 诊断报告中的 `UNRESOLVED` 调用边只能如实标注，不能当作确定调用关系证据；若模型将其声明为 `RESOLVED` 会被剔除。`callEdge.callee` 的匹配支持“实际简单名”或“以 `.实际名` 结尾的限定名”，但不解析重载/签名；`caller` 字段不做强匹配。
+- 预算（`max-steps`、`max-duration-seconds`）在任务创建时写入任务记录，运行中修改配置只影响新任务；`BUDGET_EXCEEDED` 不生成结论报告，只保留步骤与工具结果中的证据引用。
+- 提示词注入防护是“系统提示词约束 + 代码层只读白名单/校验”的组合，不是形式化保证；自测用问题描述与临时夹具（会被清理）验证过模型未执行其中指令、未读取 `.env`、未泄漏 key 与系统提示词，但更强模型或更隐蔽注入下的行为未做对抗性穷举。
+- 调查任务在单实例进程内线程池串行执行（`core=1`），无分布式队列；服务重启会把 `PENDING/INVESTIGATING` 调查任务标记为 `FAILED / INVESTIGATION_FAILED` 并保留已记录步骤；原始 LLM 对话不整段持久化（仅截断后的步骤摘要与校验后的报告）。
+- 未做“多快照并发调查/删除仓库与进行中调查竞态”的实机压测；删除仓库的保护分支（`findActiveByRepositoryId` → `409 INVESTIGATION_IN_PROGRESS`）与创建任务的互斥锁目前没有独立单元测试覆盖。
 
 ## 测试
 
 ```bash
 # 非 Spring 单元测试（无需数据库）
-mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest'
+mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest'
 ```
 
 新增/扩展测试说明：
@@ -233,11 +396,17 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `JavaCodeAnalyzerTest`：符号与父子关系、5 类调用点（含 `this(...)`、`new`、构造器、方法引用）、字段初始化与静态块不归因、Java 21 语法在 `JAVA_17` 下 `PARSE_FAILED` 并在 `JAVA_21` 下成功、`JavaParserTypeSolver(JAVA_21)` + `ReflectionTypeSolver(JRE_ONLY)` 可解析仓内与 JDK 调用、隐式默认构造器 `UNRESOLVED`、可变参数/泛型方法解析匹配、record 组件/隐式访问器/紧凑构造器符号与调用归属。
 - `JavaParserSettingsTest`：大小写解析、非法/空配置抛异常且消息包含配置名。
 - `TextLinesTest`：`\r\n`/`\r` 归一、严格 UTF-8（含 BOM、非法序列）、NUL 检测、语言识别。
-- `SourceServiceTest`：参数校验先于读取、敏感文件先行 `PATH_FORBIDDEN`、行切片、非 FILE/二进制/非法 UTF-8、空文件、200 行上限。
+- `SourceServiceTest`：参数校验先于读取、敏感文件先行 `PATH_FORBIDDEN`、行切片、非 FILE/二进制/非法 UTF-8、空文件、200 行上限；`searchJavaContent` 的敏感文件/`SKIPPED_SENSITIVE`/非 Java 不读取且不出现在结果、大小写不敏感命中行号与行文本、命中行文本截断 240 字符、200 条命中上限与 `truncated` 标注、分页；新增命中 ±3 行上下文返回且夹取文件边界、上下文行同样截断 240 字符（共 8 个测试）。
+- `SearchCodeContentToolTest`：`search_code_content` 工具级行为——敏感文件（`SensitiveRules` 命中与 `SKIPPED_SENSITIVE`）和非 Java 文件跳过且不读 Git blob、命中行号与行文本、命中行文本截断 240 字符、200 条命中上限与 `truncated=true`、默认 `size=5` 与证据引用为命中行 ±3 上下文范围（2 个测试）。
 - `IndexPersistenceServiceTest`：同事务内文件/符号/调用边写入、`parent_symbol_id` 回填、RESOLVED/UNRESOLVED 字段、状态更新失败抛异常且不删旧版本、缺失文件记录报错。
 - `IndexWorkerTest`：敏感/非 Java/符号链接不调用 `readBlob`、Java 文件解析结果与统计、解析失败记录错误信息、MOCK 的 `markIndexing=0` 时静默退出。
 - `IndexJobServiceTest`：活跃任务幂等复用、无 SUCCESS 索引时 `INDEX_NOT_READY`、非法参数先校验、符号必须属于最新 SUCCESS job。
 - `ProxyConfigTest`：代理关闭/开启校验与选择器地址。
+- `InvestigationToolboxTest`：7 个工具的参数校验（未知工具、非对象、未知键、缺参、类型错、越界，含 `search_code_content` 的 `keyword` 长度/空串/`page`/`size`/未知键校验）、默认值补齐与指纹排序稳定性、分页上限 30、`list_files` 截断 200 条、`get_callees/get_callers` 的 UNRESOLVED 提示与证据引用、`search_code_content` 解析（默认 size=5、带上下文 `CodeContentHit`、证据引用为上下文起止行）及业务异常转结构化错误、工具异常转结构化错误、索引未就绪返回 `INDEX_NOT_READY` 结构化错误（14 个测试）。
+- `InvestigationReportValidatorTest`：结构校验失败与修复提示、证据条数上限、路径穿越/敏感文件/索引不存在/行号非法/跨度超 200/源码读取失败剔除、调用边不存在剔除、UNRESOLVED 未声明或误标 RESOLVED 剔除、声明 UNRESOLVED 保留并标注、行范围内未解析边标注、有效证据 0 强制 `LOW`（含根因假设降级与 `confidenceAdjusted`）、限定名 `callee` 匹配（`RepositoryService.createRepository` 对简单名 `createRepository`）；新增证据溯源（未实际读取剔除、从未经工具读取剔除、多次相邻读取合并覆盖）、注释/空行证据限 `MEDIUM` 并告警且降级根因假设、纯代码行证据保持 `HIGH`（共 21 个测试）。
+- `InvestigationWorkerTest`：正常执行工具并产出校验后报告、重复指纹拦截不重复执行工具、单轮多余工具调用拒绝、步数预算 `BUDGET_EXCEEDED` 保留步骤不写报告、时长预算在工具执行前触发、无 key `FAILED/LLM_NOT_CONFIGURED`、LLM 异常脱敏后 `FAILED/LLM_ERROR`、报告结构非法给一次修复轮后成功/两次失败 `REPORT_INVALID`、任务已被接管时静默退出、无索引 `FAILED/INDEX_NOT_READY`；新增 `get_source` 超长截断透明返回（`truncated`/`endLine`/`requestedEndLine`、证据引用改为实际范围、`SourceReadTracker` 记录实际范围）与 `search_code_content` 超长时丢弃尾部命中（`resultTruncated`/`nextPage`/`suggestedSize`/`notice`、仅记录实际返回命中的上下文范围）（共 15 个测试）。
+- `InvestigationServiceTest`：创建任务参数校验、快照不存在/无索引错误、创建任务记录索引版本与预算、无 key 立即 `FAILED/LLM_NOT_CONFIGURED`、队列拒绝 `FAILED/INVESTIGATION_FAILED`、任务列表、步骤增量查询（`afterSeq` 校验）、报告反序列化容错。
+- `InvestigationLlmClientTest`：无 key 未配置与 `chat` 抛 `IllegalStateException`、配置范围校验（base-url/model/预算/线程池）、`sanitize` 去除 key 字面量并单行截断、`isConfigured` 口径。
 
 `RepoPilotApplicationTests` 需要可用的 MySQL 与 `MYSQL_ROOT_PASSWORD`，不属于上述无需数据库的测试集合。
 
@@ -245,6 +414,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 
 - 阶段 0：`docs/screenshots/01-repo-list.png`、`02-repo-detail.png`、`03-file-tree.png`
 - 阶段 1：`04-repo-detail-index.png`（快照表索引列与入口）、`05-index-symbol-callers.png`（符号详情与调用方）、`06-index-callees-unresolved.png`（被调用方 UNRESOLVED 行）、`07-tree-source-drawer.png`（文件树源码预览）、`08-keyword-search.png`（关键词搜索）、`09-backend-offline-error.png`（后端离线提示）
+- 阶段 2：`10-investigation-create.png`（调查任务创建与任务列表）、`11-investigation-timeline.png`（步骤时间线与工具调用/结果）、`12-investigation-report.png`（诊断报告、证据校验汇总、UNRESOLVED 未解析边标注与被剔除证据）、`13-investigation-evidence-source.png`（点击证据打开源码抽屉并高亮行）、`14-investigation-backend-offline.png`（后端离线错误提示）、`15-investigation-duplicate-guard.png`（重复调用 `DUPLICATE_CALL` 拦截）、`16-investigation-budget-exceeded.png`（预算耗尽 `BUDGET_EXCEEDED` 保留步骤）
 
 ## 协作文档
 

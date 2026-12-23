@@ -39,3 +39,4 @@ frontend/node_modules/
 frontend/dist/
 workspace/
 .workbuddy/
+*.miora

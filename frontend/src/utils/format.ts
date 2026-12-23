@@ -26,7 +26,11 @@ export function statusType(status: string | null | undefined): 'success' | 'dang
       return 'danger'
     case 'CLONING':
     case 'INDEXING':
+    case 'INVESTIGATING':
+    case 'BUDGET_EXCEEDED':
       return 'warning'
+    case 'CONCLUDED':
+      return 'success'
     default:
       return 'info'
   }

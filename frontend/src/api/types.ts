@@ -164,3 +164,127 @@ export interface SourceView {
   totalLines: number
   lines: SourceLineView[]
 }
+
+export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW'
+
+export interface EvidenceRef {
+  file: string
+  startLine: number | null
+  endLine: number | null
+  resolutionStatus: 'RESOLVED' | 'UNRESOLVED' | null
+  calleeName: string | null
+}
+
+export interface RootCauseHypothesis {
+  hypothesis: string
+  confidence: ConfidenceLevel
+}
+
+export interface ReportCallEdge {
+  callLine: number
+  caller: string | null
+  callee: string
+  resolution: 'RESOLVED' | 'UNRESOLVED' | null
+}
+
+export interface UnresolvedCallEdge {
+  callLine: number
+  calleeName: string
+}
+
+export interface ReportEvidenceItem {
+  file: string
+  startLine: number
+  endLine: number
+  note: string
+  callEdge: ReportCallEdge | null
+  unresolved: boolean | null
+  unresolvedCallEdges: UnresolvedCallEdge[] | null
+}
+
+export interface RejectedEvidenceItem {
+  file: string | null
+  startLine: number | null
+  endLine: number | null
+  note: string | null
+  callEdge: ReportCallEdge | null
+  reasons: string[]
+}
+
+export interface EvidenceSummary {
+  submitted: number
+  valid: number
+  rejected: number
+}
+
+export interface InvestigationReport {
+  problemRestatement: string
+  rootCauseHypotheses: RootCauseHypothesis[]
+  evidence: ReportEvidenceItem[]
+  impactScope: string
+  fixSuggestions: string[]
+  confidence: ConfidenceLevel
+  uncertainties: string[]
+  evidenceSummary: EvidenceSummary
+  rejectedEvidence: RejectedEvidenceItem[]
+  warnings: string[]
+  confidenceAdjusted: boolean
+  unresolvedEvidenceCount: number
+}
+
+export interface InvestigationTaskView {
+  id: number
+  snapshotId: number
+  indexJobId: number | null
+  question: string
+  status: 'PENDING' | 'INVESTIGATING' | 'CONCLUDED' | 'FAILED' | 'BUDGET_EXCEEDED'
+  modelName: string
+  maxSteps: number
+  maxDurationSeconds: number
+  stepCount: number
+  llmRounds: number
+  toolCallCount: number
+  duplicateCallCount: number
+  durationMs: number | null
+  errorCode: string | null
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  report: InvestigationReport | null
+}
+
+export interface InvestigationSummaryView {
+  id: number
+  snapshotId: number
+  indexJobId: number | null
+  question: string
+  status: InvestigationTaskView['status']
+  modelName: string
+  stepCount: number
+  llmRounds: number
+  toolCallCount: number
+  duplicateCallCount: number
+  durationMs: number | null
+  errorCode: string | null
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export type InvestigationStepType = 'THOUGHT' | 'TOOL_CALL' | 'TOOL_RESULT' | 'CONCLUSION'
+
+export interface InvestigationStepView {
+  id: number
+  taskId: number
+  seq: number
+  stepType: InvestigationStepType
+  toolName: string | null
+  toolArgs: string | null
+  resultSummary: string | null
+  resultStatus: string | null
+  evidenceRefs: EvidenceRef[]
+  durationMs: number | null
+  createdAt: string
+}

@@ -13,6 +13,7 @@ public class AppProperties {
     private final Github github = new Github();
     private final Index index = new Index();
     private final Proxy proxy = new Proxy();
+    private final Investigation investigation = new Investigation();
 
     @Data
     public static class Workspace {
@@ -56,5 +57,24 @@ public class AppProperties {
         private boolean enabled = false;
         private String host = "";
         private int port = 0;
+    }
+
+    @Data
+    public static class Investigation {
+        private String apiKey = "";
+        private String model = "glm-4-flash";
+        private String baseUrl = "https://open.bigmodel.cn/api/paas/v4";
+        private double temperature = 0.3;
+        private int requestTimeoutSeconds = 60;
+        private int maxRetries = 0;
+        private int maxSteps = 10;
+        private int maxDurationSeconds = 120;
+        private int maxToolCallsPerStep = 3;
+        private int maxToolResultChars = 4000;
+        private int maxQuestionChars = 2000;
+        private int maxEvidenceItems = 12;
+        private int corePoolSize = 1;
+        private int maxPoolSize = 1;
+        private int queueCapacity = 10;
     }
 }

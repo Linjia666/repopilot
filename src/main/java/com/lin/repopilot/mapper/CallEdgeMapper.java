@@ -1,5 +1,6 @@
 package com.lin.repopilot.mapper;
 
+import com.lin.repopilot.model.dto.CallEdgeLineView;
 import com.lin.repopilot.model.dto.CallEdgeView;
 import com.lin.repopilot.model.entity.CallEdge;
 import java.util.List;
@@ -55,6 +56,13 @@ public interface CallEdgeMapper {
 
     @Select("SELECT COUNT(*) FROM call_edge e WHERE e.index_job_id = #{jobId} AND e.caller_symbol_id = #{symbolId}")
     long countCallees(@Param("jobId") Long jobId, @Param("symbolId") Long symbolId);
+
+    @Select("SELECT call_line AS callLine, callee_name AS calleeName, resolution_status AS resolutionStatus "
+            + "FROM call_edge WHERE index_job_id = #{jobId} AND call_file_id = #{fileId} "
+            + "AND call_line BETWEEN #{startLine} AND #{endLine} ORDER BY call_line, id")
+    List<CallEdgeLineView> findByFileAndLineRange(
+            @Param("jobId") Long jobId, @Param("fileId") Long fileId,
+            @Param("startLine") int startLine, @Param("endLine") int endLine);
 
     @Delete("DELETE FROM call_edge WHERE index_job_id = #{jobId}")
     int deleteByIndexJobId(@Param("jobId") Long jobId);

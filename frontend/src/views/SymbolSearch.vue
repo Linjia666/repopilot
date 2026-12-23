@@ -4,6 +4,7 @@
       <el-button @click="goBack">返回</el-button>
       <h2 class="page-title" style="margin: 0">代码索引 · 快照 #{{ snapshotId }}</h2>
       <el-button @click="goTree">查看文件树</el-button>
+      <el-button type="warning" plain @click="goInvestigation">缺陷调查</el-button>
     </div>
 
     <el-alert
@@ -737,6 +738,10 @@ function goBack() {
 
 function goTree() {
   router.push(`/snapshots/${snapshotId}/tree`)
+}
+
+function goInvestigation() {
+  router.push(`/snapshots/${snapshotId}/investigations`)
 }
 
 onMounted(() => {

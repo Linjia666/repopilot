@@ -19,6 +19,9 @@ public interface IndexedFileMapper {
     @Select("SELECT * FROM indexed_file WHERE index_job_id = #{jobId} ORDER BY id")
     List<IndexedFile> findByIndexJobId(@Param("jobId") Long jobId);
 
+    @Select("SELECT * FROM indexed_file WHERE index_job_id = #{jobId} AND path = #{path} LIMIT 1")
+    IndexedFile findByJobIdAndPath(@Param("jobId") Long jobId, @Param("path") String path);
+
     @Select("SELECT id AS id, path AS path, language AS language, size_bytes AS sizeBytes, "
             + "line_count AS lineCount, parse_status AS parseStatus, parse_error AS parseError "
             + "FROM indexed_file WHERE index_job_id = #{jobId} AND LOCATE(#{qLower}, LOWER(path)) > 0 "
