@@ -288,3 +288,61 @@ export interface InvestigationStepView {
   durationMs: number | null
   createdAt: string
 }
+
+export type PatchStatus = 'PENDING' | 'GENERATING' | 'READY' | 'FAILED'
+
+export interface PatchEditItem {
+  index: number
+  file: string | null
+  originalSnippet: string | null
+  replacementSnippet: string | null
+  rationale: string | null
+}
+
+export interface PatchValidationItem {
+  index: number
+  file: string | null
+  status: 'ACCEPTED' | 'REJECTED'
+  reason: string | null
+  matchStartLine: number | null
+  matchEndLine: number | null
+}
+
+export interface PatchValidationView {
+  submitted: number
+  accepted: number
+  rejected: number
+  filesChanged: string[]
+  items: PatchValidationItem[]
+}
+
+export interface PatchSuggestionView {
+  id: number
+  taskId: number
+  version: number
+  status: PatchStatus
+  modelName: string | null
+  diff: string | null
+  edits: PatchEditItem[]
+  validation: PatchValidationView | null
+  errorCode: string | null
+  errorMessage: string | null
+  durationMs: number | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface PatchSuggestionSummaryView {
+  id: number
+  taskId: number
+  version: number
+  status: PatchStatus
+  modelName: string | null
+  durationMs: number | null
+  errorCode: string | null
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}

@@ -73,7 +73,7 @@
           开始调查
         </el-button>
         <span class="hint-inline">
-          Agent 只读调用索引与源码工具，受最大思考轮数与总时长预算约束（创建后见任务详情）；不生成 Patch、不执行命令。
+          调查阶段只读调用索引与源码工具，受最大思考轮数与总时长预算约束；结论后可另行生成修复建议（仅建议，不自动应用，不执行命令）。
         </span>
       </div>
     </el-card>
@@ -402,6 +402,180 @@
           </div>
         </template>
       </el-card>
+
+      <el-card v-if="taskDetail.status === 'CONCLUDED'" shadow="never" style="margin-bottom: 16px">
+        <template #header>
+          <div class="card-head">
+            <span class="section-title">
+              修复建议 Patch
+              <span v-if="patch" class="patch-version-hint">v{{ patch.version }}</span>
+            </span>
+            <div class="patch-actions">
+              <el-button size="small" :loading="patchLoading" @click="reloadPatch">刷新</el-button>
+              <el-button
+                v-if="patch && patch.status === 'READY'"
+                type="success"
+                size="small"
+                plain
+                @click="downloadPatch"
+              >
+                下载 .patch
+              </el-button>
+              <el-button
+                type="primary"
+                size="small"
+                :loading="patchSubmitting"
+                :disabled="patchActive || patchSubmitting"
+                @click="handleGeneratePatch"
+              >
+                {{ patch ? (patchActive ? '生成中…' : '重新生成（新版本）') : '生成修复建议' }}
+              </el-button>
+            </div>
+          </div>
+        </template>
+
+        <div class="hint-inline" style="margin-bottom: 10px">
+          Patch 仅为代码修改建议：不会应用到工作区，不会执行目标仓库代码、构建或测试。
+          生成基于诊断报告与证据涉及的 Java 文件片段；每条编辑经确定性校验（片段逐字符唯一匹配、JavaParser 语法解析）后才进入 unified diff。
+        </div>
+
+        <div v-if="patchVersions.length > 0" class="patch-versions">
+          <span class="hint-inline">历史版本：</span>
+          <el-button
+            v-for="v in patchVersions"
+            :key="v.id"
+            size="small"
+            plain
+            :type="patch && patch.version === v.version ? 'primary' : 'default'"
+            @click="selectPatchVersion(v.version)"
+          >
+            v{{ v.version }} · {{ v.status }}
+          </el-button>
+        </div>
+
+        <el-alert
+          v-if="patchError"
+          :title="patchError"
+          type="error"
+          show-icon
+          :closable="false"
+          style="margin-bottom: 12px"
+        />
+
+        <div v-if="patchLoading && !patch" class="empty-hint">加载修复建议中…</div>
+        <div v-else-if="!patch" class="empty-hint">
+          尚未生成修复建议。点击「生成修复建议」，基于当前诊断报告生成候选修改。
+        </div>
+        <template v-else>
+          <div v-if="isPatchActive(patch.status)" class="patch-generating">
+            <el-tag :type="patchStatusTag(patch.status)" size="small">{{ patch.status }}</el-tag>
+            <span style="margin-left: 8px">
+              修复建议 v{{ patch.version }} 生成中（模型 {{ patch.modelName ?? '-' }}），每秒自动刷新…
+            </span>
+          </div>
+
+          <template v-else>
+            <el-alert
+              v-if="patch.status === 'FAILED'"
+              type="error"
+              show-icon
+              :closable="false"
+              style="margin-bottom: 12px"
+              :title="`生成失败：${patch.errorCode ?? '-'} - ${patch.errorMessage ?? '-'}`"
+              description="本次未生成 diff（不产出假 diff）；已保留校验明细与原始编辑供排查。"
+            />
+
+            <div v-if="patch.status === 'READY'" class="patch-meta">
+              <el-tag :type="patchStatusTag(patch.status)" size="small">{{ patch.status }}</el-tag>
+              <span>版本 v{{ patch.version }}</span>
+              <span>模型 {{ patch.modelName ?? '-' }}</span>
+              <span>耗时 {{ formatDuration(patch.durationMs) }}</span>
+              <span>完成时间 {{ patch.finishedAt ?? '-' }}</span>
+              <span v-if="patch.validation">
+                校验：提交 {{ patch.validation.submitted }} / 通过 {{ patch.validation.accepted }} / 拒绝
+                {{ patch.validation.rejected }}
+              </span>
+              <span v-if="patch.validation && patch.validation.filesChanged.length > 0">
+                改动文件：<span class="mono">{{ patch.validation.filesChanged.join(', ') }}</span>
+              </span>
+            </div>
+
+            <template v-if="patch.status === 'READY'">
+              <h3 class="report-h">Unified Diff</h3>
+              <div v-if="diffLines.length > 0" class="diff-view mono">
+                <div
+                  v-for="(line, idx) in diffLines"
+                  :key="idx"
+                  :class="['diff-line', 'diff-' + line.kind]"
+                >{{ line.text }}</div>
+              </div>
+              <div v-else class="empty-hint">（无 diff 内容）</div>
+            </template>
+
+            <h3 class="report-h">
+              逐条编辑校验结果（提交 {{ patch.validation?.submitted ?? patch.edits.length }}，通过
+              {{ patch.validation?.accepted ?? 0 }}，拒绝 {{ patch.validation?.rejected ?? 0 }}）
+            </h3>
+            <el-table
+              v-if="patch.validation && patch.validation.items.length > 0"
+              :data="patch.validation.items"
+              border
+              size="small"
+              style="margin-bottom: 10px"
+            >
+              <el-table-column label="#" width="56">
+                <template #default="{ row }">{{ row.index + 1 }}</template>
+              </el-table-column>
+              <el-table-column label="文件" min-width="200">
+                <template #default="{ row }">
+                  <span class="mono">{{ row.file ?? '-' }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="row.status === 'ACCEPTED' ? 'success' : 'danger'" size="small">
+                    {{ row.status }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="匹配行" width="90">
+                <template #default="{ row }">{{ rowMatchLines(row) }}</template>
+              </el-table-column>
+              <el-table-column label="原因" min-width="260">
+                <template #default="{ row }">{{ row.reason ?? '-' }}</template>
+              </el-table-column>
+            </el-table>
+            <div v-else class="empty-hint">没有校验条目。</div>
+
+            <div v-if="patch.edits.length > 0" class="patch-edits">
+              <div v-for="edit in patch.edits" :key="edit.index" class="patch-edit">
+                <div class="patch-edit-head">
+                  <el-tag :type="editItemTag(edit.index)" size="small">
+                    {{ editValidationItem(edit.index)?.status ?? '-' }}
+                  </el-tag>
+                  <span class="mono">#{{ edit.index + 1 }} {{ edit.file ?? '（无文件）' }}</span>
+                  <span v-if="editMatchLines(edit.index)" class="hint-inline">
+                    匹配行 {{ editMatchLines(edit.index) }}
+                  </span>
+                  <el-button size="small" text type="primary" @click="toggleEdit(edit.index)">
+                    {{ expandedEdits[edit.index] ? '收起片段' : '展开片段' }}
+                  </el-button>
+                </div>
+                <div v-if="edit.rationale" class="report-text">理由：{{ edit.rationale }}</div>
+                <div v-if="editItemReason(edit.index)" class="reject-reason">
+                  {{ editItemReason(edit.index) }}
+                </div>
+                <template v-if="expandedEdits[edit.index]">
+                  <div class="patch-snippet-label">originalSnippet（待替换原文，纯文本）</div>
+                  <pre class="patch-snippet mono">{{ edit.originalSnippet ?? '（缺失）' }}</pre>
+                  <div class="patch-snippet-label">replacementSnippet（替换后片段，纯文本）</div>
+                  <pre class="patch-snippet mono">{{ edit.replacementSnippet ?? '（缺失）' }}</pre>
+                </template>
+              </div>
+            </div>
+          </template>
+        </template>
+      </el-card>
     </template>
 
     <el-drawer
@@ -427,9 +601,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   createInvestigation,
+  generatePatch,
   getInvestigation,
   getInvestigationSteps,
-  listInvestigations
+  getPatch,
+  listInvestigations,
+  listPatches,
+  patchDownloadUrl
 } from '../api/investigations'
 import { getSnapshotIndex } from '../api/repositories'
 import type {
@@ -437,7 +615,10 @@ import type {
   InvestigationStepType,
   InvestigationStepView,
   InvestigationSummaryView,
-  InvestigationTaskView
+  InvestigationTaskView,
+  PatchSuggestionSummaryView,
+  PatchSuggestionView,
+  PatchValidationItem
 } from '../api/types'
 import { errorText, formatDuration, statusType } from '../utils/format'
 import SourceViewer from '../components/SourceViewer.vue'
@@ -471,10 +652,102 @@ const sourceStartLine = ref(1)
 const sourceHighlightLine = ref<number | null>(null)
 const sourceEndLine = ref<number | null>(null)
 
+const patch = ref<PatchSuggestionView | null>(null)
+const patchVersions = ref<PatchSuggestionSummaryView[]>([])
+const patchLoading = ref(false)
+const patchSubmitting = ref(false)
+const patchError = ref('')
+const patchPolling = ref(false)
+const viewingVersion = ref<number | null>(null)
+const expandedEdits = ref<Record<number, boolean>>({})
+let patchPollTimer: number | null = null
+
+interface DiffLine {
+  text: string
+  kind: 'file' | 'hunk' | 'add' | 'del' | 'ctx'
+}
+
+const patchActive = computed(() => patch.value !== null && isPatchActive(patch.value.status))
+
+const diffLines = computed<DiffLine[]>(() => {
+  const diff = patch.value?.diff
+  if (!diff) {
+    return []
+  }
+  const raw = diff.endsWith('\n') ? diff.slice(0, -1) : diff
+  return raw.split('\n').map((text) => {
+    let kind: DiffLine['kind'] = 'ctx'
+    if (text.startsWith('--- a/') || text.startsWith('+++ b/')) {
+      kind = 'file'
+    } else if (text.startsWith('@@')) {
+      kind = 'hunk'
+    } else if (text.startsWith('+')) {
+      kind = 'add'
+    } else if (text.startsWith('-')) {
+      kind = 'del'
+    }
+    return { text, kind }
+  })
+})
+
 const hasUsableIndex = computed(() => index.value !== null && index.value.latestSuccessJobId != null)
 
 function isActive(status: string | null | undefined): boolean {
   return status === 'PENDING' || status === 'INVESTIGATING'
+}
+
+function isPatchActive(status: string | null | undefined): boolean {
+  return status === 'PENDING' || status === 'GENERATING'
+}
+
+function patchStatusTag(status: string): 'success' | 'danger' | 'warning' | 'info' {
+  switch (status) {
+    case 'READY':
+      return 'success'
+    case 'FAILED':
+      return 'danger'
+    case 'PENDING':
+    case 'GENERATING':
+      return 'warning'
+    default:
+      return 'info'
+  }
+}
+
+function rowMatchLines(row: PatchValidationItem): string {
+  if (row.matchStartLine == null) {
+    return '-'
+  }
+  if (row.matchEndLine != null && row.matchEndLine !== row.matchStartLine) {
+    return `${row.matchStartLine}-${row.matchEndLine}`
+  }
+  return String(row.matchStartLine)
+}
+
+function editValidationItem(index: number): PatchValidationItem | null {
+  const items = patch.value?.validation?.items ?? []
+  return items.find((item) => item.index === index) ?? null
+}
+
+function editItemTag(index: number): 'success' | 'danger' | 'info' {
+  const status = editValidationItem(index)?.status
+  if (status === 'ACCEPTED') {
+    return 'success'
+  }
+  return status === 'REJECTED' ? 'danger' : 'info'
+}
+
+function editMatchLines(index: number): string {
+  const item = editValidationItem(index)
+  return item && item.matchStartLine != null ? rowMatchLines(item) : ''
+}
+
+function editItemReason(index: number): string {
+  return editValidationItem(index)?.reason ?? ''
+}
+
+function toggleEdit(index: number) {
+  expandedEdits.value = { ...expandedEdits.value, [index]: !expandedEdits.value[index] }
 }
 
 async function loadIndexInfo() {
@@ -544,11 +817,20 @@ function rowClassName({ row }: { row: InvestigationSummaryView }) {
 
 async function selectTask(taskId: number) {
   stopPolling()
+  stopPatchPolling()
   selectedTaskId.value = taskId
   detailError.value = ''
   taskDetail.value = null
   steps.value = []
   pollingRequest.value = false
+  patch.value = null
+  patchVersions.value = []
+  patchLoading.value = false
+  patchSubmitting.value = false
+  patchError.value = ''
+  patchPolling.value = false
+  viewingVersion.value = null
+  expandedEdits.value = {}
   try {
     const detail = await getInvestigation(taskId)
     if (selectedTaskId.value !== taskId) {
@@ -563,11 +845,191 @@ async function selectTask(taskId: number) {
     if (isActive(detail.status)) {
       startPolling()
     }
+    if (detail.status === 'CONCLUDED') {
+      await loadPatchState(taskId)
+    }
   } catch (e) {
     if (selectedTaskId.value === taskId) {
       detailError.value = `加载调查任务失败：${errorText(e)}`
     }
   }
+}
+
+async function loadPatchState(taskId: number) {
+  patchLoading.value = true
+  patchError.value = ''
+  try {
+    const versions = await listPatches(taskId)
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    patchVersions.value = versions
+    if (viewingVersion.value !== null) {
+      return
+    }
+    if (versions.length === 0) {
+      patch.value = null
+      stopPatchPolling()
+      return
+    }
+    const latest = await getPatch(taskId)
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    patch.value = latest
+    expandedEdits.value = {}
+    if (isPatchActive(latest.status)) {
+      startPatchPolling()
+    } else {
+      stopPatchPolling()
+    }
+  } catch (e) {
+    if (selectedTaskId.value === taskId) {
+      patchError.value = `加载修复建议失败：${errorText(e)}`
+    }
+  } finally {
+    if (selectedTaskId.value === taskId) {
+      patchLoading.value = false
+    }
+  }
+}
+
+async function reloadPatch() {
+  if (selectedTaskId.value === null) {
+    return
+  }
+  viewingVersion.value = null
+  expandedEdits.value = {}
+  await loadPatchState(selectedTaskId.value)
+}
+
+async function handleGeneratePatch() {
+  const taskId = selectedTaskId.value
+  if (taskId === null || patchSubmitting.value) {
+    return
+  }
+  patchSubmitting.value = true
+  patchError.value = ''
+  try {
+    const generated = await generatePatch(taskId)
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    viewingVersion.value = null
+    expandedEdits.value = {}
+    patch.value = generated
+    try {
+      const versions = await listPatches(taskId)
+      if (selectedTaskId.value === taskId) {
+        patchVersions.value = versions
+      }
+    } catch {
+      // The current view still shows the newly created version; the history list is best effort.
+    }
+    if (isPatchActive(generated.status)) {
+      startPatchPolling()
+    } else {
+      stopPatchPolling()
+      if (generated.status === 'FAILED') {
+        ElMessage.error(`修复建议生成失败：${generated.errorCode ?? ''} - ${generated.errorMessage ?? ''}`)
+      }
+    }
+  } catch (e) {
+    if (selectedTaskId.value === taskId) {
+      patchError.value = `生成修复建议失败：${errorText(e)}`
+      ElMessage.error(patchError.value)
+    }
+  } finally {
+    patchSubmitting.value = false
+  }
+}
+
+async function selectPatchVersion(version: number) {
+  const taskId = selectedTaskId.value
+  if (taskId === null) {
+    return
+  }
+  patchError.value = ''
+  try {
+    const view = await getPatch(taskId, version)
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    patch.value = view
+    expandedEdits.value = {}
+    const latestVersion = patchVersions.value.length > 0 ? patchVersions.value[0].version : null
+    viewingVersion.value = latestVersion === version ? null : version
+  } catch (e) {
+    if (selectedTaskId.value === taskId) {
+      patchError.value = `加载修复建议版本失败：${errorText(e)}`
+    }
+  }
+}
+
+function startPatchPolling() {
+  stopPatchPolling()
+  patchPollTimer = window.setInterval(() => {
+    void pollPatchOnce()
+  }, 1000)
+}
+
+function stopPatchPolling() {
+  if (patchPollTimer !== null) {
+    window.clearInterval(patchPollTimer)
+    patchPollTimer = null
+  }
+}
+
+async function pollPatchOnce() {
+  const taskId = selectedTaskId.value
+  if (taskId === null || patchPolling.value) {
+    return
+  }
+  patchPolling.value = true
+  try {
+    const latest = await getPatch(taskId)
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    const versions = await listPatches(taskId)
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    patchVersions.value = versions
+    if (viewingVersion.value === null) {
+      patch.value = latest
+    }
+    patchError.value = ''
+    if (!isPatchActive(latest.status)) {
+      stopPatchPolling()
+      if (viewingVersion.value === null) {
+        if (latest.status === 'READY') {
+          ElMessage.success(`修复建议 v${latest.version} 已生成`)
+        } else if (latest.status === 'FAILED') {
+          ElMessage.error(`修复建议生成失败：${latest.errorCode ?? ''} - ${latest.errorMessage ?? ''}`)
+        }
+      }
+    }
+  } catch (e) {
+    if (selectedTaskId.value === taskId) {
+      patchError.value = `轮询修复建议失败：${errorText(e)}`
+    }
+  } finally {
+    patchPolling.value = false
+  }
+}
+
+function downloadPatch() {
+  const taskId = selectedTaskId.value
+  if (taskId === null || !patch.value || patch.value.status !== 'READY') {
+    return
+  }
+  const link = document.createElement('a')
+  link.href = patchDownloadUrl(taskId, patch.value.version)
+  link.download = ''
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
 }
 
 function mergeSteps(current: InvestigationStepView[], incoming: InvestigationStepView[]): InvestigationStepView[] {
@@ -624,6 +1086,7 @@ async function pollOnce() {
       await refreshTaskSummaryOnly()
       if (detail.status === 'CONCLUDED') {
         ElMessage.success('调查任务已完成')
+        await loadPatchState(taskId)
       } else if (detail.status === 'BUDGET_EXCEEDED') {
         ElMessage.warning('调查任务触发预算上限，未生成结论')
       } else if (detail.status === 'FAILED') {
@@ -770,6 +1233,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   stopPolling()
+  stopPatchPolling()
 })
 </script>
 
@@ -946,6 +1410,120 @@ onBeforeUnmount(() => {
 .report-meta {
   font-size: 12px;
   color: #606266;
+}
+
+.patch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.patch-version-hint {
+  font-size: 12px;
+  font-weight: normal;
+  color: #909399;
+  margin-left: 6px;
+}
+
+.patch-versions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.patch-generating {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: #606266;
+  padding: 6px 0;
+}
+
+.patch-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #606266;
+  margin-bottom: 8px;
+}
+
+.diff-view {
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+  overflow: auto;
+  max-height: 680px;
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 6px 0;
+}
+
+.diff-line {
+  padding: 0 10px;
+  white-space: pre;
+  min-height: 18px;
+}
+
+.diff-add {
+  background: #e6ffec;
+  color: #116329;
+}
+
+.diff-del {
+  background: #ffebe9;
+  color: #82071e;
+}
+
+.diff-hunk {
+  background: #ddf4ff;
+  color: #0550ae;
+}
+
+.diff-file {
+  background: #f0f0f0;
+  color: #24292f;
+  font-weight: 600;
+}
+
+.diff-ctx {
+  color: #57606a;
+}
+
+.patch-edit {
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.patch-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.patch-snippet-label {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #909399;
+}
+
+.patch-snippet {
+  margin: 4px 0 0;
+  padding: 8px;
+  background: #f5f7fa;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
 }
 
 :deep(.selected-row) {

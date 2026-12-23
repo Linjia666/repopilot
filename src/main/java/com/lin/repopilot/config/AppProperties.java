@@ -14,6 +14,7 @@ public class AppProperties {
     private final Index index = new Index();
     private final Proxy proxy = new Proxy();
     private final Investigation investigation = new Investigation();
+    private final Patch patch = new Patch();
 
     @Data
     public static class Workspace {
@@ -76,5 +77,23 @@ public class AppProperties {
         private int corePoolSize = 1;
         private int maxPoolSize = 1;
         private int queueCapacity = 10;
+    }
+
+    @Data
+    public static class Patch {
+        private int maxFiles = 3;
+        private int maxEditsPerFile = 3;
+        private int maxSubmittedEdits = 20;
+        private int maxSnippetChars = 8000;
+        private int maxRationaleChars = 1000;
+        private int contextLines = 3;
+        private int fileContextRadius = 20;
+        private int maxFileContextLines = 200;
+        private int maxFileContextChars = 12000;
+        private int maxInputChars = 32000;
+        private int maxRepairRounds = 1;
+        private int corePoolSize = 1;
+        private int maxPoolSize = 1;
+        private int queueCapacity = 5;
     }
 }

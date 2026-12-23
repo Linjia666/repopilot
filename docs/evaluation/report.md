@@ -6,7 +6,7 @@
 - **模型与预算（默认配置，无环境覆盖；基线运行时默认）**：`glm-4-plus`，`max-steps=14`，`max-duration-seconds=120`，`temperature=0.3`，`request-timeout-seconds=60`，`max-retries=0`，`max-tool-calls-per-step=3`，`max-tool-result-chars=4000`，`max-evidence-items=12`，调查线程池 `1/1` 串行（当前默认模型已切为 `glm-4-flash`，见 §12）
 - **运行方式**：`python docs/evaluation/run_eval.py`，按 Q01→Q10 串行创建任务（每题 POST 一次），每 3 秒轮询，单题上限 300 秒；**整批只跑一遍，不重跑、不补跑**；`aborted=false`，首题配置校验通过（返回 `modelName=glm-4-plus`、`maxSteps=14`、`maxDurationSeconds=120`、`indexJobId=3`）
 - **重要事件**：Q08 运行到第 8 轮后，智谱接口开始返回业务错误 `{"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}`；Q08 因此 `FAILED / LLM_ERROR`，Q09、Q10 创建后首轮调用即失败（0 步）。按“不重跑、不补跑”口径如实记录，未更换 key、未改配置。
-- **版本说明**：本基线运行于 `e00f118`（尚未包含第 3 期改进片的“最后一轮强制收尾”改动）；强制收尾后的模型验证见 [`model-validation-glm-4.7-flash.md`](model-validation-glm-4.7-flash.md)；第 3 期改进片 2（LLM 瞬时错误重试 + 强制收尾实机触发）验证见 [`model-validation-improvement2.md`](model-validation-improvement2.md)；免费模型 `glm-4.5-flash` Q01 验证（`94e6acb` 首测 `BUDGET_EXCEEDED`/NO_REPORT；随后修正“强制收尾轮报告文本被时长预算截杀”并在修正后构建复测 task 47 仍 `BUDGET_EXCEEDED`/NO_REPORT；两次均未答对 → 最终默认模型切为 `glm-4-flash` 保底，`glm-4-plus` 保留为付费可选，见 §12）见 [`model-validation-glm-4.5-flash.md`](model-validation-glm-4.5-flash.md)。
+- **版本说明**：本基线运行于 `e00f118`（尚未包含第 3 期改进片的“最后一轮强制收尾”改动）；强制收尾后的模型验证见 [`model-validation-glm-4.7-flash.md`](model-validation-glm-4.7-flash.md)；第 3 期改进片 2（LLM 瞬时错误重试 + 强制收尾实机触发）验证见 [`model-validation-improvement2.md`](model-validation-improvement2.md)；免费模型 `glm-4.5-flash` Q01 验证（`94e6acb` 首测 `BUDGET_EXCEEDED`/NO_REPORT；随后修正“强制收尾轮报告文本被时长预算截杀”并在修正后构建复测 task 47 仍 `BUDGET_EXCEEDED`/NO_REPORT；两次均未答对 → 最终默认模型切为 `glm-4-flash` 保底，`glm-4-plus` 保留为付费可选，见 §12）见 [`model-validation-glm-4.5-flash.md`](model-validation-glm-4.5-flash.md)；第 4 期修复建议 Patch 在 task 30 的实机验证（v1/v2 生成、确定性校验、下载、历史版本、只读边界、`glm-4-flash` 语义质量边界）见 [`patch-validation-task30.md`](patch-validation-task30.md) 与 §13。
 - **脱敏与原始轨迹**：逐题原始轨迹 `qXX-steps.json`、`qXX-detail-raw.json` **仅本地留存，已被 `.gitignore` 排除、不入 git**（含原始工具输出，例如被评测公开仓库自身 `application.yml` 的字段）；`questions.json`、`report.md`、脚本、`results.json`、`summary.json`、`summary.md`、`manual-semantic.json`、`qXX-create.json`、`qXX-report.json`、`run.log` 保留可提交。
 
 ## 1. 核心结果（失败全列）
@@ -248,6 +248,18 @@ python docs/evaluation/score_eval.py --run-dir docs/evaluation/runs/20261223-134
 - **依据**（均为快照 #6 的 Q01 实测，样本量小、未计量 token）：免费模型中 `glm-4-flash` 收敛稳定（改进片二最终构建 3/3 `CONCLUDED`，18.6–26.0s，强制收尾验证 task 44 亦 `CONCLUDED`）但语义准确率低（0/3、task 44 0/4，均误读 `NOT_PUBLIC`/`NOT_FOUND`）；`glm-4.5-flash` 过慢超总时长预算（task 46/47 均 `BUDGET_EXCEEDED`/`NO_REPORT`，单轮 35–46s）；`glm-4.7-flash` 被上游 1305 限流（task 42/43 `FAILED / LLM_ERROR`）；`glm-4-plus` 2 次中 1 次 `CONCLUDED` 且语义答对（task 30），但需付费余额（Q08–Q10 曾因 1113 余额不足失败）。
 - **能力边界与切换方式**：见 README「免费模型能力边界与模型切换」；评测文档见 `model-validation-glm-4.5-flash.md`、`model-validation-glm-4.7-flash.md`、`model-validation-improvement2.md`。
 - **范围**：本次仅改默认模型配置与文档，未重跑 10 题评测（§1–§6 的 `glm-4-plus` 基线数字仍为历史基线，不代表当前免费默认模型表现），未做 git 写操作。
+
+## 13. 第 4 期修复建议 Patch 实机验证（task 30，2026-12-23）
+
+- **范围**：本节仅记录第 4 期「修复建议 Patch 生成与校验」在既有 `CONCLUDED` 任务 30（快照 #6，索引 #3，证据涉及 `GitHubApiClient.java:109-111`、`RepositoryService.java:58/97`、`CloneWorker.java:73-74`）上的实机验证，**不属于第 3 期调查评测数字**（§1–§7 的 10 题基线结果不变，未重跑调查）。
+- **配置**：第 4 期未提交工作区重新打包，`BIGMODEL_MODEL=glm-4-flash` 启动（`application.properties` 未改动，未调用 `glm-4-plus`）。详细原始输出见 [`patch-validation-task30.md`](patch-validation-task30.md)。
+- **结果**：
+  - v1（`POST /api/investigations/30/patch` → `202`，轮询 `PENDING → GENERATING → READY`，9125ms）：`submitted=3 / accepted=2 / rejected=1`，第 3 条因 `originalSnippet 在文件原文中未找到（必须逐字符精确匹配，含缩进）` 被拒绝；`filesChanged` 2 个文件；下载 `200`、`filename="repopilot-investigation-30-patch-v1.patch"`、`Content-Type: text/x-diff;charset=UTF-8`、1156 字节且与 `diff` 字段逐字节一致。
+  - v2（再次 POST 验证新版本与历史保留）：`version=2`、`READY`（10507ms），`submitted=3 / accepted=3 / rejected=0`（匹配行 110/79/74），1754 字节；`GET /patches` 同时返回 v2 与 v1，v1 下载 sha256 不变。
+  - 错误分支：非 `CONCLUDED` 任务 POST → `409 PATCH_NOT_ALLOWED`；`version=99` → `404 PATCH_NOT_FOUND`；`version=0` → `400 INVALID_PARAMETER`；不存在任务 → `404 NOT_FOUND`。
+  - 只读边界：快照 #6 工作区 `HEAD`、`git status --porcelain`（0 行）与 3 个文件 sha256 前后一致；v1/v2 两份 diff 均通过该工作区 `git apply --check`（只读检查，未应用）；日志无源码路径/错误文案/API key 字面量；未执行目标仓库代码/构建/测试、未 git 写；前端 `npm run build` 通过，截图 `docs/screenshots/17-investigation-patch.png`。
+  - **语义质量边界**：`glm-4-flash` 两次生成的建议只改写错误提示文案（v1 还删去“无法区分”的说明），未实现报告 `fixSuggestions` 的“区分 `NOT_PUBLIC` 与 `NOT_FOUND`”方案；即代码校验与 diff 链路可用，但免费模型生成的 Patch **语义修复正确性不可靠**，需人工审阅。
+- **未实测**：`NO_VALID_EDITS` / `PATCH_INVALID` / `LLM_ERROR` / `LLM_NOT_CONFIGURED` / `PATCH_FAILED` / `PATCH_NO_ELIGIBLE_FILES` / `PATCH_NOT_READY`、进行中复用、重启恢复与前端失败/轮询态的实机路径均由单元测试覆盖，未在实机触发（完整清单见验证文档 §6）。
 
 ## 附录 A：逐题任务原文状态（`results.json` 摘要）
 

@@ -1,5 +1,11 @@
 import { apiGet, apiPost } from './http'
-import type { InvestigationStepView, InvestigationSummaryView, InvestigationTaskView } from './types'
+import type {
+  InvestigationStepView,
+  InvestigationSummaryView,
+  InvestigationTaskView,
+  PatchSuggestionSummaryView,
+  PatchSuggestionView
+} from './types'
 
 export function listInvestigations(snapshotId?: number): Promise<InvestigationSummaryView[]> {
   const query = snapshotId !== undefined ? `?snapshotId=${snapshotId}` : ''
@@ -16,4 +22,22 @@ export function getInvestigation(id: number): Promise<InvestigationTaskView> {
 
 export function getInvestigationSteps(id: number, afterSeq = 0): Promise<InvestigationStepView[]> {
   return apiGet<InvestigationStepView[]>(`/api/investigations/${id}/steps?afterSeq=${afterSeq}`)
+}
+
+export function generatePatch(id: number): Promise<PatchSuggestionView> {
+  return apiPost<PatchSuggestionView>(`/api/investigations/${id}/patch`)
+}
+
+export function getPatch(id: number, version?: number): Promise<PatchSuggestionView> {
+  const query = version !== undefined ? `?version=${version}` : ''
+  return apiGet<PatchSuggestionView>(`/api/investigations/${id}/patch${query}`)
+}
+
+export function listPatches(id: number): Promise<PatchSuggestionSummaryView[]> {
+  return apiGet<PatchSuggestionSummaryView[]>(`/api/investigations/${id}/patches`)
+}
+
+export function patchDownloadUrl(id: number, version?: number): string {
+  const query = version !== undefined ? `?version=${version}` : ''
+  return `/api/investigations/${id}/patch/download${query}`
 }

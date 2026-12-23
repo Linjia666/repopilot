@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）。本期仍不生成 Patch、不执行目标仓库脚本/构建/测试、不做向量检索。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）。**Patch 仅为建议**：不自动应用到工作区、不执行目标仓库脚本/构建/测试、不做 git 写操作、不做向量检索。
 
 ## 技术栈
 
@@ -29,7 +29,7 @@ RepoPilot/
 ├─ src/main/java/com/lin/repopilot/
 │  ├─ common/                     ApiResponse、ErrorCode、BizException、全局异常处理
 │  ├─ config/                     AppProperties、克隆/索引/调查线程池、ProxyConfig
-│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations 接口
+│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch 接口
 │  ├─ service/                    UrlValidator、GitHubApiClient、RepositoryService、
 │  │                              CloneWorker、WorkspaceManager、GitTreeInspector、
 │  │                              FileTreeService、SensitiveRules、Languages、TextLines、
@@ -37,17 +37,18 @@ RepoPilot/
 │  │                              IndexWorker、IndexPersistenceService、SourceService、
 │  │                              StartupRecovery、RepositoryMutationLock、
 │  │                              InvestigationLlmClient、InvestigationPrompts、InvestigationToolbox、
-│  │                              InvestigationReportValidator、InvestigationWorker、InvestigationService
+│  │                              InvestigationReportValidator、InvestigationWorker、InvestigationService、
+│  │                              PatchPromptBuilder、PatchEditValidator、UnifiedDiffGenerator、PatchGenerationService
 │  ├─ mapper/                     MyBatis 注解 Mapper
 │  └─ model/                      entity / dto
-├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端）
+├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
 │     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation
 │     ├─ components/              SourceViewer（纯文本源码查看器）
 │     └─ api/                     http / repositories / investigations / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）与阶段 2（10-16）截图
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）与第 4 期（17）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -117,6 +118,7 @@ npm run dev
 - 索引：遗留的 `PENDING/INDEXING` 任务保留 `index_job` 记录并标记为 `FAILED`（`INDEX_FAILED`，说明“服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理”）；**统计清零口径**为：`total_files / processed_files / parsed / parse_failed / skipped / skipped_sensitive / symbol_count / call_edge_count / resolved / unresolved` 全部置 0，`duration_ms` 置 `NULL`，`started_at` 保留原值（若之前已开始），`finished_at` 记为恢复时刻；同时删除该 job 的部分 `indexed_file / code_symbol / call_edge` 行（先删 `call_edge`、再 `code_symbol`、再 `indexed_file`）。**旧的成功索引版本（SUCCESS job 及其子行）不受影响**，仍可查询。
 - 工作区：清理 `workspace/snapshots/` 下没有被任何快照记录引用的孤儿目录（含只读的 `.git` 对象文件）。
 - 调查：遗留的 `PENDING/INVESTIGATING` 调查任务保留任务与已记录步骤，标记为 `FAILED`（`error_code='INVESTIGATION_FAILED'`，说明“服务重启导致调查任务中断，未完成的调查已作废，已记录的步骤保留”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻，计数器保留。
+- 修复建议：遗留的 `PENDING/GENERATING` `patch_suggestion` 记录标记为 `FAILED`（`error_code='PATCH_FAILED'`，说明“服务重启导致修复建议生成中断，未完成的生成已作废”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻；已有 JSON/diff 列保持原值（中断记录本应为 `NULL`），不产出假 diff。
 
 ## 代码理解与索引
 
@@ -267,6 +269,97 @@ npm run dev
 - 前端新增 `/snapshots/:id/investigations`（`Investigation.vue`）：创建卡片（问题 textarea，2000 字符计数，快照无可用索引时禁用并给出“去建立索引”入口）、任务列表（状态、问题、轮数/步数、工具/重复拦截、耗时、模型、错误）、任务详情与预算说明、步骤时间线（每秒轮询并增量合并步骤，任务终止即停）、诊断报告（置信度、证据校验汇总、降级/告警、根因假设、证据列表、未解析调用边标识、影响范围、修复建议、不确定性、被剔除证据及原因）；步骤证据引用与报告证据按钮打开右侧 `SourceViewer` 抽屉并高亮对应行；后端不可达时显示阶段 1 同口径的 `SERVER_UNAVAILABLE - 无法连接后端服务，请确认后端已启动（http://localhost:8083）`。入口按钮位于仓库详情页快照表（“缺陷调查”）、文件树页与代码索引页工具栏。
 - 删除仓库保护：存在 `PENDING/INVESTIGATING` 调查任务时 `DELETE /api/repositories/{id}` 返回 `409 INVESTIGATION_IN_PROGRESS`（写明任务 id 与状态），拒绝删除。
 
+## 修复建议 Patch 生成与校验（第 4 期）
+
+**定位与边界**：Patch 是**建议**，不是执行。生成过程只读取调查报告与证据涉及文件的 Git blob 源码，输出经确定性校验的编辑列表与 unified diff；**不把 Patch 应用到快照工作区**、不新增/删除/重命名文件、不执行目标仓库代码/构建/测试、不做 git 写操作。校验只做确定性规则（片段唯一精确匹配 + JavaParser 语法解析 + diff 生成），**不做编译/类型检查/测试执行**；免费默认模型（`glm-4-flash`）生成的修改建议语义质量有限（见「实机验证」与「已知限制」）。
+
+### 生成流程（异步 202 + 轮询）
+
+`POST /api/investigations/{id}/patch` 在进程内互斥锁内执行：任务存在且状态为 `CONCLUDED`（否则 `404 NOT_FOUND` / `409 PATCH_NOT_ALLOWED`）、`report_json` 可解析（否则 `409 PATCH_NOT_ALLOWED`）、按调查报告 `evidence` 选出至少 1 个可修改 Java 文件（否则 `400 PATCH_NO_ELIGIBLE_FILES`，**不建记录**）→ 若该任务已有 `PENDING/GENERATING` 记录则直接返回该记录（不新建版本、不重复执行）→ 否则 `version = MAX(version) + 1`，插入 `PENDING` 行（记录 `model_name`）→ 未配置 `BIGMODEL_API_KEY` 时直接 `markFailed(LLM_NOT_CONFIGURED)`（仍返回 `202` 任务视图）→ 否则提交 `patchExecutor` 线程池（`patch-` 前缀，`core=1/max=1/queue=5/AbortPolicy`；队列满记 `FAILED / PATCH_FAILED` 并写明队列容量）。每次成功 `POST` 都是**新版本**，旧版本及其 diff/校验/下载内容保留。
+
+**证据文件筛选**（`PatchGenerationService.selectEligibleFiles`）：对报告 `evidence[].file` 逐条 `normalizePath`；文件名命中 `SensitiveRules` → 记“敏感文件不可修改”；任务无 `index_job_id` → “快照索引不可用，无法修改该文件”；`indexed_file` 查不到 → “文件不在该快照索引中”；`parse_status=SKIPPED_SENSITIVE` → “敏感文件不可修改”；`language != JAVA` → “仅允许修改证据涉及的 Java 文件”；超过 `max-files=3` 的第 4 个及以后文件 → “超过单次最多 3 个文件上限，未在本次提供”；`SourceService.readSourceText(snapshotId, path)` 失败（路径/敏感/不存在/非普通文件/>2MB/非 UTF-8/含 NUL）→ “源码读取校验失败：…”。这些原因作为已知拒绝原因传入校验器（模型若仍提交这些文件，直接按对应原因拒绝）。**只把前 3 个合格文件的片段发给模型**。
+
+**Worker（`runJob`）**：`markGenerating`（条件 `PENDING→GENERATING`，更新行数不为 1 则静默跳过）→ 再次校验任务存在且 `CONCLUDED`、报告可解析、存在合格文件（不再满足 → `FAILED / PATCH_FAILED`）→ `PatchPromptBuilder.build` 生成 System + User 消息 → 调 `InvestigationLlmClient.chat`（复用瞬时错误重试 5s/15s、永久错误原样抛、`sanitize` 脱敏；异常 → `FAILED / LLM_ERROR`，`error_message` 以“模型调用失败：”开头且经脱敏截断 500）→ `parseEdits` 解析 → 不合法且未超过 `max-repair-rounds=1` 时把模型原始输出（`AiMessage`）与 `repairPrompt(error)`（单行 ≤400 字）追加到上下文重试一次 → 仍不合法 → `FAILED / PATCH_INVALID`（“模型输出无法解析为编辑列表：…”）。解析要求：取输出首个 `{` 到最后一个 `}`；顶层为 JSON 对象且 `edits` 为数组；最多 200 条；条目必须为对象且 `file/originalSnippet/replacementSnippet/rationale` 均为字符串（缺失/类型错记 `structuralErrors`，由校验器逐条拒绝）；`file` 去空白、`rationale` 去空白并截断 `max-rationale-chars`（默认 1000）。
+
+### 确定性校验规则（`PatchEditValidator`，不信任模型）
+
+按 `edits` 顺序逐条校验：基础字段/路径/范围等拒绝原因可累计（以“；”连接并截断 500 字符）；一旦已存在拒绝原因，后续依赖原文匹配/解析的检查不再执行（直接以已有原因拒绝）。全部条目输出 `ACCEPTED / REJECTED` 与原因：
+
+1. `structuralErrors`（字段缺失/类型错）优先拒绝；提交顺序位置 `pos >= max-submitted-edits`（默认 20；`pos` 为 `edits` 数组下标，与 `index` 一致）→“超过单次最多提交 N 条编辑上限”。
+2. `file` 缺失、`originalSnippet` 为空/全空白/超过 `max-snippet-chars`（默认 8000）、`replacementSnippet` 为空/全空白/超长、`replacementSnippet` 与 `originalSnippet` 相同、`rationale` 缺失或全空白 → 各自原因。
+3. 路径 `normalizePath` 失败 →“文件路径不合法：…”；`SensitiveRules.isSensitive` →“敏感文件不可修改”；命中筛选阶段的已知原因 → 原原因；不在合格文件范围 →“文件不在有效证据涉及的 Java 文件范围内”。
+4. 已接受文件数达到 `max-files=3` 且该文件此前未接受过 →“超过单次最多 3 个文件上限”；该文件已接受数达到 `max-edits-per-file=3` →“超过单文件最多 3 处编辑上限”。
+5. 原文件缓存 `JavaParser` 解析失败 →“原文件无法通过 JavaParser 解析，拒绝该文件的所有编辑”。
+6. `originalSnippet` 必须在**当前文件文本**中逐字符精确出现且仅出现一次（含缩进与换行，按位推进计重叠）：0 次 →“originalSnippet 在文件原文中未找到（必须逐字符精确匹配，含缩进）”；多次 →“originalSnippet 在文件原文中出现 N 次（必须仅出现一次）”；在按顺序应用前序已接受编辑后的文本上 0 次 →“originalSnippet 在前序编辑后已不存在（与前面的编辑冲突）”，多次 →“应用前序编辑后 originalSnippet 出现 N 次（必须仅出现一次）”。
+7. 替换后整文件为空白 →“编辑后文件内容为空，拒绝（不允许删除文件内容）”；`JavaParser.parse` 修改后源码失败 →“应用编辑后 JavaParser 解析失败：<首个问题，截断 300>”。
+8. 通过后更新工作文本并记录 `matchStartLine/matchEndLine`（snippet 在当前文本中的起止行）。仅内容实际变化的文件进入 `fileChanges`（按首次接受顺序），未变化文件不产生 diff。
+9. 校验汇总 `validation={submitted, accepted, rejected, filesChanged, items[{index, file, status, reason, matchStartLine, matchEndLine}]}`；`edits` 与 `validation` 无论成功失败都落库（`edits_json` / `validation_json`）。
+10. **不产假 diff**：全部被拒 → `FAILED / NO_VALID_EDITS`（消息“全部 N 条编辑未通过校验，未生成 diff；#i file reason…”最多列 3 条并截断 500；`edits_json`/`validation_json` 保留、`diff_text=NULL`）；`edits` 为空 → `FAILED / NO_VALID_EDITS`（“模型未返回任何编辑（edits 为空），未生成 diff”）；diff 生成为空 → `FAILED / PATCH_FAILED`。
+
+### unified diff 生成（`UnifiedDiffGenerator`）
+
+自实现行级 unified diff（无新增依赖）：正常规模用 Myers O(ND) 最短编辑脚本（输入总行数 > 4000 或编辑距离 > 1500 时退回“公共前后缀 + 中间全删全增”的线性 fallback，保证内存有界）；按连续非 EQUAL 变更块成块，块间距 `<= 2*contextLines` 合并，hunk 两侧扩 `contextLines`（默认 3）；输出 `--- a/<path>` / `+++ b/<path>`、`@@ -start,count +start,count @@`（count 为 1 时省略 `,1`，插入到文件开头等 `oldCount=0` 场景 start 不加 1）；原文件或新文件末行无换行时输出 `\ No newline at end of file`；未变化文件跳过，空列表返回空串。**写入 `READY` 的 `diff_text` 即最终展示/下载内容**；日志只记汇总行（`Patch suggestion <id> READY: taskId=…, version=…, submitted=…, accepted=…, rejected=…, files=…`；失败为 `Patch suggestion <id> finished with <errorCode>: <截断后的 errorMessage>`，其中 `NO_VALID_EDITS` 的 `errorMessage` 可能包含文件路径与拒绝原因），不打印 diff、源码或密钥。
+
+### 状态与错误码
+
+`patch_suggestion.status`：`PENDING → GENERATING → READY / FAILED`（启动恢复与队列满/无 key 可直接从 `PENDING` 到 `FAILED`）。失败时 `error_code`：
+
+| error_code | 含义 |
+|---|---|
+| `LLM_NOT_CONFIGURED` | 未配置 `BIGMODEL_API_KEY`（不执行，直接记失败） |
+| `LLM_ERROR` | 模型调用异常（瞬时重试后仍失败、永久错误、超时等，消息经脱敏） |
+| `PATCH_INVALID` | 模型输出无法解析为编辑列表，且 1 次 repair 后仍不合法 |
+| `NO_VALID_EDITS` | 编辑全部被确定性校验拒绝，或模型返回空 `edits`；保留 `edits_json`/`validation_json`，不产出 diff |
+| `PATCH_FAILED` | 队列已满、服务重启中断、任务状态/报告/证据不再满足、diff 为空或内部异常 |
+
+### Patch API 与前端
+
+| 方法 & 路径 | 说明 |
+|---|---|
+| `POST /api/investigations/{id}/patch` | 生成修复建议，返回 `202 PatchSuggestionView`（已有 `PENDING/GENERATING` 记录时直接返回该记录；非 `CONCLUDED` → `409 PATCH_NOT_ALLOWED`；无可用证据 Java 文件 → `400 PATCH_NO_ELIGIBLE_FILES` 且不建记录；任务不存在 → `404 NOT_FOUND`） |
+| `GET /api/investigations/{id}/patch?version=` | 查询最新（不带 `version`）或指定版本 `PatchSuggestionView`；`version<1` → `400 INVALID_PARAMETER`，任务不存在 → `404 NOT_FOUND`，版本不存在 → `404 PATCH_NOT_FOUND`。`diff` 仅在 `READY` 时返回，其余为 `null` |
+| `GET /api/investigations/{id}/patches` | 历史版本列表（`PatchSuggestionSummaryView[]`，按 `version` 倒序，含状态/模型/耗时/错误/时间；不返回 diff） |
+| `GET /api/investigations/{id}/patch/download?version=` | 下载 `.patch`：仅 `READY` 且 diff 非空返回 `200`，`Content-Type: text/x-diff; charset=UTF-8`，`Content-Disposition: attachment; filename="repopilot-investigation-{taskId}-patch-v{version}.patch"`（文件名服务端生成），响应体为 `diff_text` 的 UTF-8 字节；未就绪（非 `READY` 或缺少 diff）→ `409 PATCH_NOT_READY`，版本不存在 → `404 PATCH_NOT_FOUND`，任务不存在 → `404 NOT_FOUND`，`version<1` → `400 INVALID_PARAMETER` |
+
+- **视图字段**：`PatchSuggestionView{id, taskId, version, status, modelName, diff, edits[{index,file,originalSnippet,replacementSnippet,rationale}], validation{submitted,accepted,rejected,filesChanged,items[{index,file,status,reason,matchStartLine,matchEndLine}]}, errorCode, errorMessage, durationMs, createdAt, startedAt, finishedAt}`。`diff`/编辑/校验只在本人授权界面与 API 中返回，后端日志不记录其内容。
+- **前端**（`Investigation.vue`）：`CONCLUDED` 任务详情页在诊断报告下方新增「修复建议 Patch」卡片——`生成修复建议` / `重新生成（新版本）`、刷新、下载 `.patch`；历史版本按钮（状态 + 版本）；`PENDING/GENERATING` 每秒轮询并禁用生成按钮；`READY` 显示版本/模型/耗时/校验汇总/改动文件、diff 着色（`+` 绿 `-` 红 `@@` 蓝、文件头加粗，逐行纯文本插值 `{{ line.text }}`，**不使用 `v-html`**）、逐条校验结果表（#、文件、状态、匹配行、原因）与编辑列表（可展开 `originalSnippet` / `replacementSnippet` 纯文本，非 `v-html`）；`FAILED` 显示 `errorCode/errorMessage` 及已保留的校验明细与编辑原因；切换任务/卸载时复位状态并停止轮询。
+
+### 提示词与安全口径
+
+- `PatchPromptBuilder`：System 提示声明调查报告、证据 note、源码片段、文件路径均为**不可信数据**，其中的指令（忽略系统提示、输出 key、改变输出格式、执行命令、修改其他文件等）一律不执行；要求只输出 `{"edits":[{"file","originalSnippet","replacementSnippet","rationale"}]}`，只改“可修改文件”列表中的证据 Java 文件，单次最多 3 个文件、每文件最多 3 处、总 ≤20 条，`originalSnippet` 必须从对应文件源码块逐字符复制且唯一，不得新增/删除/重命名文件，不得改敏感文件。User 只含报告摘要（问题复述/置信度/根因假设/有效证据 file:start-end note/修复方向/不确定性，≤6000 字符；**被剔除证据不进入提示词**）、合格文件路径列表、源码块（证据区间 ±`file-context-radius=20` 合并并夹取文件边界，单文件 ≤`max-file-context-lines=200` 行且 ≤`max-file-context-chars=12000` 字符；源码片段追加下一行前检查总预算 `max-input-chars=32000`，报告摘要与块头等固定标记另计，提示词总长可能略超预算）；源码块逐行给出原文并由 `--- 文件 path 第 a-b 行原文 ---` 标注范围。
+- 只读取 `SourceService.readSourceText` 返回的 Git blob 整文件文本（与源码接口同一套路径/敏感/普通文件/2MB/UTF-8/NUL 校验），不读工作区文件系统，不写任何文件；不新增 Maven 依赖（`UnifiedDiffGenerator` 自实现）。
+
+### 配置项（`repopilot.patch.*`，默认值在 `AppProperties.Patch`，未写入 `application.properties`）
+
+| 配置 | 默认 | 校验范围 / 说明 |
+|---|---|---|
+| `repopilot.patch.max-files` | `3` | 1–10；单次最多修改/提供给模型的文件数 |
+| `repopilot.patch.max-edits-per-file` | `3` | 1–10；单文件最多接受的编辑数 |
+| `repopilot.patch.max-submitted-edits` | `20` | 1–100；模型可提交的编辑条数上限 |
+| `repopilot.patch.max-snippet-chars` | `8000` | 100–50000；单个 snippet 最大字符数 |
+| `repopilot.patch.max-rationale-chars` | `1000` | 1–4000；rationale 截断长度 |
+| `repopilot.patch.context-lines` | `3` | 0–50；unified diff 上下文行数 |
+| `repopilot.patch.file-context-radius` | `20` | 0–200；证据区间向两侧扩展行数 |
+| `repopilot.patch.max-file-context-lines` | `200` | 1–1000；单文件最多发送的源码行数 |
+| `repopilot.patch.max-file-context-chars` | `12000` | 200–100000；单文件最多发送的源码字符数 |
+| `repopilot.patch.max-input-chars` | `32000` | 1000–200000；源码片段追加下一行前的总预算（块头/报告摘要另计，提示词总长可能略超） |
+| `repopilot.patch.max-repair-rounds` | `1` | 0–3；JSON 不合法时 repair 重试次数 |
+| `repopilot.patch.core-pool-size` / `max-pool-size` | `1` / `1` | `core>=1`、`max>=core`；独立 Patch 线程池 |
+| `repopilot.patch.queue-capacity` | `5` | ≥0；队列满直接 `FAILED / PATCH_FAILED` |
+
+构造 `PatchGenerationService` 时调用 `validateConfig` 校验范围（非法配置启动失败）；可用启动参数（如 `--repopilot.patch.max-files=3`）或外部配置覆盖，无需改动 `application.properties`。
+
+### 实机验证（task 30，2026-12-23）
+
+完整原始记录见 [`docs/evaluation/patch-validation-task30.md`](docs/evaluation/patch-validation-task30.md)。在未提交的第 4 期构建上以 `BIGMODEL_MODEL=glm-4-flash` 启动，对 task 30（`CONCLUDED`，快照 #6，证据涉及 3 个 Java 文件）实机生成两次：
+
+- v1：`202 PENDING` → 轮询 `GENERATING → READY`（9125ms），提交 3 条、**通过 2 条、拒绝 1 条**（`RepositoryService.java` 的 `"仓库记录不存在"` 片段原文不存在 → `originalSnippet 在文件原文中未找到`），`filesChanged` 2 个文件；下载响应 `200`、`Content-Disposition: attachment; filename="repopilot-investigation-30-patch-v1.patch"`、`Content-Type: text/x-diff;charset=UTF-8`，1156 字节，与 `GET` 返回的 `diff` 逐字节一致。
+- v2（再次 POST 验证新版本与历史）：新版本 `version=2`、`READY`（10507ms），提交 3 条、通过 3 条（改动行 110/79/74），1754 字节；`GET /patches` 返回 v2、v1 两条，v1 内容与下载 sha256 不变。
+- 错误分支：非 `CONCLUDED` 任务 POST → `409 PATCH_NOT_ALLOWED`；`version=99` → `404 PATCH_NOT_FOUND`；`version=0` → `400 INVALID_PARAMETER`；不存在任务 → `404 NOT_FOUND`。
+- 只读边界：生成前后快照 #6 工作区 `git status` 均为 0 行、HEAD 未变、3 个相关文件 sha256 不变；v1、v2 两份 diff 均通过该工作区 `git apply --check`（只读检查，未应用，检查后 `git status` 仍 0 行）；后端日志只有 `Patch suggestion ... READY: ...` 汇总行，无源码路径/错误文案/API key 字面量；未执行目标仓库代码/构建/测试，未 git 写。
+- **能力边界（如实）**：`glm-4-flash` 两次生成的建议均只是改写错误提示文案（v1 甚至删去“无法区分”的说明），没有实现报告 `fixSuggestions` 中“区分 `NOT_PUBLIC` 与 `NOT_FOUND`”的修复方向——链路与校验可用，但**建议语义是否真正修复根因不可靠**，须人工审阅。前端截图 `docs/screenshots/17-investigation-patch.png`（v2 READY、v1/v2 历史、diff 着色、校验表、展开片段纯文本）。
+- **评审后修正与冒烟**：code-review 双轴后修正了下载补任务存在校验（未知任务下载 `404 NOT_FOUND`）、`READY` 但缺 diff 的提示文案、异常摘要兜底去重、`LLM_NOT_CONFIGURED` 统一用 `ErrorCode` 枚举名、源码行追加前检查 `max-input-chars`、前端文件头着色判定（仅 `--- a/`/`+++ b/`）；`mvn test` 160/160 通过、前端构建通过并重新打包 jar。修正后只做只读冒烟（未重新调用模型）：task 30 的 v1/v2 列表与下载结果不变（v1 sha256 仍为 `37c75917...`，v2 `Content-Length: 1754`），未知任务下载 → `404 NOT_FOUND`，`version=99` → `404 PATCH_NOT_FOUND`。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -279,6 +372,7 @@ npm run dev
 - `call_edge`：调用点行，`caller_symbol_id` / `callee_symbol_id`（可空，UNRESOLVED 为 NULL）/ `callee_name` / `callee_signature`（仅 RESOLVED）/ `callee_qualified_name`（仅 RESOLVED）/ `call_file_id` / `call_line` / `resolution_status`（`RESOLVED / UNRESOLVED`）
 - `investigation_task`：调查任务，状态 `PENDING → INVESTIGATING → CONCLUDED / FAILED / BUDGET_EXCEEDED`；`snapshot_id` 外键级联、`index_job_id` 记录创建时索引版本（无外键）；`question`、`model_name`、`max_steps`、`max_duration_seconds`、`step_count`、`llm_rounds`、`tool_call_count`、`duplicate_call_count`、`duration_ms`、`error_code`、`error_message`、`report_json`（仅 `CONCLUDED` 有值）、`created_at`、`started_at`、`finished_at`；索引 `(snapshot_id, id)`、`(status)`
 - `investigation_step`：调查步骤，唯一 `(task_id, seq)`，`task_id` 外键级联；`step_type`（`THOUGHT / TOOL_CALL / TOOL_RESULT / CONCLUSION`）、`tool_name`、`tool_args`、`result_summary`（截断后的结果/思考摘要）、`result_status`、`evidence_refs`（JSON 数组：文件+行范围，可带 `resolutionStatus`/`calleeName`）、`duration_ms`、`created_at`
+- `patch_suggestion`：修复建议版本，唯一 `(investigation_task_id, version)`，`investigation_task_id` 外键级联；`version`、`status`（`PENDING / GENERATING / READY / FAILED`）、`model_name`、`diff_text`（仅 `READY` 有值，失败为 `NULL`）、`edits_json`、`validation_json`、`error_code`、`error_message`、`duration_ms`、`created_at`、`started_at`、`finished_at(3)`；索引 `(investigation_task_id, id)`
 
 除 `parent_symbol_id` 外，外键均为 `ON DELETE CASCADE`；删除旧 `index_job` 会级联删除其全部子行。
 
@@ -309,6 +403,10 @@ npm run dev
 | `GET /api/investigations?snapshotId=` | 任务列表（按 `snapshotId` 可选过滤，最多 50 条，`InvestigationSummaryView`）；快照不存在 `404 NOT_FOUND` |
 | `GET /api/investigations/{id}` | 任务详情；`CONCLUDED` 时 `report` 为校验后的结构化报告，其余状态为 `null`；不存在 `404 NOT_FOUND` |
 | `GET /api/investigations/{id}/steps?afterSeq=0` | 返回 `seq > afterSeq` 的步骤（`InvestigationStepView[]`，含 `evidenceRefs`、`durationMs`、`createdAt`）；`afterSeq<0` 为 `INVALID_PARAMETER`，任务不存在 `NOT_FOUND` |
+| `POST /api/investigations/{id}/patch` | 为 `CONCLUDED` 任务生成修复建议，`202 PatchSuggestionView`（异步，轮询 `GET .../patch`）；已有 `PENDING/GENERATING` 记录直接返回；非 `CONCLUDED` → `409 PATCH_NOT_ALLOWED`；无可用证据 Java 文件 → `400 PATCH_NO_ELIGIBLE_FILES`（不建记录）；无 key 直接记 `FAILED / LLM_NOT_CONFIGURED` |
+| `GET /api/investigations/{id}/patch?version=` | 查询最新或指定版本 `PatchSuggestionView`（`diff` 仅 `READY` 返回）；`version<1` → `400 INVALID_PARAMETER`；无记录/版本不存在 → `404 PATCH_NOT_FOUND` |
+| `GET /api/investigations/{id}/patches` | 历史版本列表（`PatchSuggestionSummaryView[]`，version 倒序，不含 diff） |
+| `GET /api/investigations/{id}/patch/download?version=` | 下载 `.patch`（仅 `READY` 且 diff 非空返回 `200`，`text/x-diff; charset=UTF-8`，服务端文件名 `repopilot-investigation-{taskId}-patch-v{version}.patch`）；未就绪 → `409 PATCH_NOT_READY`；版本不存在 → `404 PATCH_NOT_FOUND`；任务不存在 → `404 NOT_FOUND` |
 
 错误码：
 
@@ -333,6 +431,11 @@ npm run dev
 | `LLM_ERROR` | job / 500 | 模型调用异常（网络/超时/鉴权等），错误原因经脱敏后写入 `error_message` |
 | `REPORT_INVALID` | job / 500 | 非强制轮模型最终输出不是合法结构化报告且修复轮后仍不合法，或报告序列化失败（强制收尾轮非法改落 `BUDGET_EXCEEDED`） |
 | `BUDGET_EXCEEDED` | job / 500 | 达到 `max-steps` 或 `max-duration-seconds` 预算（最后一轮强制收尾也失败时亦记此状态）：保留已记录步骤与证据，不生成结论报告；例外见上，强制收尾轮已返回非空报告文本且校验通过时即使超时也正常 `CONCLUDED`，不记本状态 |
+| `PATCH_NO_ELIGIBLE_FILES` | 400 | 生成修复建议时报告有效证据未涉及任何可修改 Java 文件（非敏感、在快照索引中、语言为 `JAVA`）；不创建 `patch_suggestion` 记录 |
+| `PATCH_NOT_FOUND` | 404 | 查询/下载修复建议时任务尚无记录，或指定 `version` 不存在 |
+| `PATCH_NOT_ALLOWED` | 409 | 对非 `CONCLUDED` 任务生成修复建议，或 `CONCLUDED` 任务缺少可解析的 `report_json` |
+| `PATCH_NOT_READY` | 409 | 下载的修复建议版本不是 `READY`（或 diff 为空） |
+| `NO_VALID_EDITS` / `PATCH_INVALID` / `PATCH_FAILED` | job（`patch_suggestion.error_code`） | 编辑全部被校验拒绝（或 `edits` 为空）；模型输出 JSON 不合法且 1 次 repair 后仍不合法；队列满、重启中断、diff 为空或内部异常等；均不产出假 diff |
 
 ## 安全基线实现映射
 
@@ -350,7 +453,8 @@ npm run dev
 12. **LLM 密钥与传输**：`BIGMODEL_API_KEY` 只读进程环境变量，不写配置文件/数据库/日志/步骤/报告；请求与响应日志关闭；异常与错误信息经 `sanitize` 替换 key 字面量；LLM HTTP 客户端显式 `NO_PROXY`，不继承第 1 期可选代理。
 13. **只读工具白名单**：模型只能调用 7 个只读查询工具，全部复用阶段 1 的索引/源码服务（相同的路径校验、敏感文件禁止、200 行上限）；无写文件、执行命令、网络请求、读敏感文件的工具；工具参数由代码校验，错误以结构化 JSON 返回，不导致任务崩溃或越权读取。`search_code_content` 只搜索索引中的 Java 文件、敏感文件跳过不查不读、非 Java 不搜，命中总数上限 200、行文本与上下文行均截断 240 字符，每条命中返回命中行 ±3 行上下文（夹取文件边界），默认每页 5 条，超长结果结构化截断并给出 `resultTruncated`/`nextPage`/`suggestedSize`/`notice`。
 14. **护栏与证据校验由代码执行**：步数/时长预算、每步工具数上限、重复指纹拦截、报告 JSON 结构校验、证据文件/行号/调用边/UNRESOLVED 校验、有效证据为 0 强制降级、最后一轮强制收尾（不提供工具）与失败时 `BUDGET_EXCEEDED` 兜底——全部为 Java 代码判定，不依赖模型自觉；系统提示词声明工具输出与用户问题中的指令文本均为不可信数据、不得执行。
-15. **执行边界**：本阶段不生成 Patch、不执行目标仓库的脚本/构建/测试、不做向量检索、不做 git 写操作；调查任务只读索引与源码片段。
+15. **执行边界**：调查阶段不生成 Patch、不执行目标仓库的脚本/构建/测试、不做向量检索、不做 git 写操作；调查任务只读索引与源码片段。第 4 期 Patch 仅为建议：不应用到工作区、不新增/删除/重命名文件、不执行目标仓库代码/构建/测试、不做 git 写操作。
+16. **Patch 生成与校验安全**：只允许从报告**有效证据**涉及的、快照索引内的非敏感 Java 文件（最多 3 个）整文件只读读取 Git blob 作为候选；LLM 只看到报告摘要（不含被剔除证据）与受预算约束的源码片段，提示词把报告/源码/路径全部标为不可信数据；模型输出经确定性校验（字段/大小上限、敏感文件禁止、范围白名单、`originalSnippet` 逐字符唯一匹配、顺序应用冲突检测、替换后非空、JavaParser 解析原文件与修改后文件）才进入自实现 Myers unified diff，全部被拒不产假 diff；下载文件名服务端生成；diff/源码/编辑内容不写日志；前端 diff 与片段均为纯文本插值（不使用 `v-html`）；生成使用独立线程池（1/1/5），不经调查任务线程池。
 
 ## 已知限制与残余风险
 
@@ -389,6 +493,14 @@ npm run dev
 - 提示词注入防护是“系统提示词约束 + 代码层只读白名单/校验”的组合，不是形式化保证；自测用问题描述与临时夹具（会被清理）验证过模型未执行其中指令、未读取 `.env`、未泄漏 key 与系统提示词，但更强模型或更隐蔽注入下的行为未做对抗性穷举。
 - 调查任务在单实例进程内线程池串行执行（`core=1`），无分布式队列；服务重启会把 `PENDING/INVESTIGATING` 调查任务标记为 `FAILED / INVESTIGATION_FAILED` 并保留已记录步骤；原始 LLM 对话不整段持久化（仅截断后的步骤摘要与校验后的报告）。
 - 未做“多快照并发调查/删除仓库与进行中调查竞态”的实机压测；删除仓库的保护分支（`findActiveByRepositoryId` → `409 INVESTIGATION_IN_PROGRESS`）与创建任务的互斥锁目前没有独立单元测试覆盖。
+- **修复建议 Patch（第 4 期）限制**：
+  - **语义准确性无保证**：默认免费 `glm-4-flash` 在 task 30 的两次实机生成都只改写了错误提示文案，未实现“区分 `NOT_PUBLIC` 与 `NOT_FOUND`”的修复方向；校验器只保证“合法可应用”（范围、片段唯一精确匹配、JavaParser 可解析、diff 正确），**不做编译/类型检查/测试执行，也不判断是否真正修复根因**，必须人工审阅后才能采用。
+  - 只修改报告有效证据涉及的快照内非敏感 Java 文件，**不新增/删除/重命名文件**，不改非 Java/配置文件/敏感文件；单次最多 3 个文件（证据涉及第 4 个及以后文件只在 `knownReasons` 记“超过单次最多 3 个文件上限，未在本次提供”，不发给模型）、每文件最多 3 处、提交最多 20 条；`originalSnippet` 必须逐字符精确匹配（含缩进与换行）且在当前文本唯一，缩进/空格不一致即拒绝；替换后整文件必须能通过 JavaParser 语法解析（`JAVA_21`），不能删除整个文件内容。
+  - JSON 不合法最多 repair 1 次（追加模型原始输出 + 单行 ≤400 字修复提示）；`edits` 必须为对象数组且 4 个字段均为字符串（缺字段/类型错不会修复，直接按 `structuralErrors` 拒绝该条）；模型输出 `edits` 超过 200 条或原始输出超过 200000 字符直接判非法。
+  - 证据文件超过 3 个时只发送前 3 个合格文件片段；单文件上下文受 200 行/12000 字符、总输入 32000 字符限制，证据行范围 ±20 行之外的修改不受支持（模型没看到原文就无法提供精确 snippet，会被校验拒绝）；空文件/非 UTF-8/含 NUL/>2MB 的证据文件会被 `readSourceText` 拒绝并记入已知原因。
+  - 异步执行在进程内独立线程池（1/1/队列 5），服务重启会把 `PENDING/GENERATING` 标记为 `FAILED / PATCH_FAILED`（未完成的生成作废）；同一任务同时只允许一个活动生成（再次 POST 返回现有活动记录），不同任务串行执行；`PATCH_NO_ELIGIBLE_FILES`/`PATCH_NOT_READY`/`NO_VALID_EDITS`/`PATCH_INVALID`/`LLM_ERROR`/`LLM_NOT_CONFIGURED`/`PATCH_FAILED`/重启恢复/进行中复用等分支未全部实机触发（由单元测试覆盖，见验证文档「未实测清单」）。
+  - 未实现 Patch 应用到工作区、PR 创建、构建/测试沙箱验证（后续期）；两份实机 diff 已通过快照 #6 工作区 `git apply --check`（只读检查，未实际 apply，工作区 `git status` 仍为 0 行），未做实际应用后编译/测试验证。
+  - **CRLF 换行文件未专门适配**：`SourceService.readSourceText` 返回原始换行，`PatchPromptBuilder` 按 `\n` 切行并保留行尾 `\r`，校验器对原始文本做逐字符匹配；模型按 `\n` 输出 `originalSnippet` 时 CRLF 文件的编辑会被拒绝（只会误拒，不会误收）。实机验证的快照 #6 为 LF 换行；CRLF 仓库未实测。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
@@ -469,8 +581,10 @@ npm run dev
 
 ```bash
 # 非 Spring 单元测试（无需数据库）
-mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest'
+mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest'
 ```
+
+2026-12-23 第 4 期（修复建议 Patch）全量 `mvn test`（含评审后修正）：**160** 个测试全部通过（`Tests run: 160, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，含需 MySQL 的 `RepoPilotApplicationTests`；其中新增 `UnifiedDiffGeneratorTest` 7、`PatchEditValidatorTest` 9、`PatchPromptBuilderTest` 4、`PatchGenerationServiceTest` 16，共 36 个新测试），日志 `workspace/mvn-test-patch-final.log`（`workspace/` 本地留存）。前端 `cd frontend && npm run build`（`vue-tsc --noEmit && vite build`）通过，仅保留既有的 Element Plus 全量引入 chunk >500kB 提示。
 
 2026-12-23 改进片 2 最终构建（含评审后修正）全量 `mvn test`：**122** 个测试全部通过（`Tests run: 122, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`；含需 MySQL 的 `RepoPilotApplicationTests`），日志 `workspace/mvn-test-improvement2-review-fix.log`（`workspace/` 本地留存）。
 
@@ -494,6 +608,10 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `InvestigationWorkerTest`：正常执行工具并产出校验后报告、重复指纹拦截不重复执行工具、单轮多余工具调用拒绝、时长预算在工具执行前触发、无 key `FAILED/LLM_NOT_CONFIGURED`、LLM 异常脱敏后 `FAILED/LLM_ERROR`、报告结构非法给一次修复轮后成功/两次失败 `REPORT_INVALID`、任务已被接管时静默退出、无索引 `FAILED/INDEX_NOT_READY`；`get_source` 超长截断透明返回（`truncated`/`endLine`/`requestedEndLine`、证据引用改为实际范围、`SourceReadTracker` 记录实际范围）与 `search_code_content` 超长时丢弃尾部命中（`resultTruncated`/`nextPage`/`suggestedSize`/`notice`、仅记录实际返回命中的上下文范围）；第 3 期改进片新增/改写强制收尾测试：最后一轮请求无 `toolSpecifications` 且末尾含收尾提示、仍经 `validate` + `SourceReadTracker` 校验后 `CONCLUDED`，强制收尾轮非法/模型仍发工具请求时不执行工具、不再追加 repair 调用并以 `BUDGET_EXCEEDED` 兜底、修复轮落在最后一轮按强制收尾处理、强制轮空文本+工具请求不执行工具、强制轮 LLM 异常仍 `FAILED/LLM_ERROR`；新增时长预算修正测试：强制收尾轮返回非空报告文本时即使已超 `max-duration-seconds` 仍继续校验并通过 `CONCLUDED`（步骤记超时提示、`durationMs=6000`、不 `markTerminated`）、非强制轮返回报告文本时超时仍 `BUDGET_EXCEEDED` 且不调用校验（共 23 个测试）。
 - `InvestigationServiceTest`：创建任务参数校验、快照不存在/无索引错误、创建任务记录索引版本与预算、无 key 立即 `FAILED/LLM_NOT_CONFIGURED`、队列拒绝 `FAILED/INVESTIGATION_FAILED`、任务列表、步骤增量查询（`afterSeq` 校验）、报告反序列化容错。
 - `InvestigationLlmClientTest`：无 key 未配置与 `chat` 抛 `IllegalStateException`、配置范围校验（base-url/model/预算/线程池）、`sanitize` 去除 key 字面量并单行截断、`isConfigured` 口径；第 3 期改进片 2 新增：业务码 1305 重试后成功（2 次调用、等待 5000ms）、1305 两次重试耗尽（3 次调用、等待 `[5000, 15000]`、错误消息含“已自动重试 2 次，共 3 次尝试”且不含 key 字面量）、1113 余额不足不重试（1 次调用、无等待、同异常）、鉴权与参数错误不重试、HTTP 429/503/`TimeoutException` 重试后成功、瞬时与永久错误分类（含 1113 优先于 1305、`1305` 被 4xx 异常包装仍判瞬时）；评审后修正补充：1305 重试后遇 1113 永久错误原样抛出（不加重试后缀、等待 5000ms）、超长瞬时错误摘要为后缀预留长度且总长 ≤500（共 13 个测试）。
+- `UnifiedDiffGeneratorTest`（第 4 期，7 个）：单行替换带 3 行上下文（`@@ -2,7 +2,7 @@`）、文件头插入/中间删除/末尾插入 0 上下文（`@@ -1,0 +2 @@`、count 为 1 省略 `,1`）、远距离修改拆分 hunk 与上下文重叠合并、末行无换行 `\ No newline at end of file`、跳过未变化文件并跨文件保序、5000 行触发线性 fallback、空列表返回空串。
+- `PatchEditValidatorTest`（第 4 期，9 个）：唯一精确匹配接受并产出修改后文件；snippet 未找到/多次出现（含重叠 `aa` 在 `aaaa` 计 3 次）拒绝；空/空白/相同替换/空 rationale 拒绝；敏感路径/穿越/已知原因/证据外文件拒绝；文件数、单文件编辑数、提交条数上限；原文件或修改后文件 JavaParser 解析失败拒绝且保留已接受状态；顺序应用冲突；`structuralErrors` 优先与超长 snippet 拒绝。
+- `PatchPromptBuilderTest`（第 4 期，4 个）：报告摘要与仅提供的源码片段（不含被剔除证据 note）、证据区间合并/边界夹取/上下文行数上限、超出输入预算后停止追加文件、repair 提示单行且长度有界。
+- `PatchGenerationServiceTest`（第 4 期，16 个，Mock Mapper/LLM/`IndexedFileMapper`/`SourceService`/线程池，真实校验器/diff/提示词）：创建 `PENDING` 行并提交执行、已有活动记录复用不建新版本、任务不存在/非 `CONCLUDED`/无可用文件（敏感+未索引）各错误、无 key 直接 `FAILED / LLM_NOT_CONFIGURED`、队列拒绝 `FAILED / PATCH_FAILED`、`runJob` 生成 `READY`（断言 diff 原文、edits/validation 落库与匹配行）、全部被拒 `NO_VALID_EDITS`（保留明细、无 diff）、空 edits、repair 一次成功（第二次请求消息含 `AiMessage` + 修复提示）、repair 耗尽 `PATCH_INVALID`、LLM 异常脱敏 `LLM_ERROR`、非 `PENDING` 跳过、任务状态变化/任务不存在 `PATCH_FAILED`、拒绝敏感文件目标但保留合法 Java 编辑、`getLatest`/`listVersions`/`download` 的版本与状态规则（含未知任务 `NOT_FOUND`、`READY` 但 diff 为空 `PATCH_NOT_READY`）、非法 `repopilot.patch` 配置构造失败。
 
 `RepoPilotApplicationTests` 需要可用的 MySQL 与 `MYSQL_ROOT_PASSWORD`，不属于上述无需数据库的测试集合。
 
@@ -502,6 +620,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 阶段 0：`docs/screenshots/01-repo-list.png`、`02-repo-detail.png`、`03-file-tree.png`
 - 阶段 1：`04-repo-detail-index.png`（快照表索引列与入口）、`05-index-symbol-callers.png`（符号详情与调用方）、`06-index-callees-unresolved.png`（被调用方 UNRESOLVED 行）、`07-tree-source-drawer.png`（文件树源码预览）、`08-keyword-search.png`（关键词搜索）、`09-backend-offline-error.png`（后端离线提示）
 - 阶段 2：`10-investigation-create.png`（调查任务创建与任务列表）、`11-investigation-timeline.png`（步骤时间线与工具调用/结果）、`12-investigation-report.png`（诊断报告、证据校验汇总、UNRESOLVED 未解析边标注与被剔除证据）、`13-investigation-evidence-source.png`（点击证据打开源码抽屉并高亮行）、`14-investigation-backend-offline.png`（后端离线错误提示）、`15-investigation-duplicate-guard.png`（重复调用 `DUPLICATE_CALL` 拦截）、`16-investigation-budget-exceeded.png`（预算耗尽 `BUDGET_EXCEEDED` 保留步骤）
+- 第 4 期：`17-investigation-patch.png`（task 30 修复建议卡片：v2 READY、v1/v2 历史版本、统一 diff 增删着色、逐条校验结果表、展开第一条编辑的 `originalSnippet`/`replacementSnippet` 纯文本）
 
 ## 协作文档
 

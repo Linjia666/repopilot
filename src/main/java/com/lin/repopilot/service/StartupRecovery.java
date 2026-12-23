@@ -6,6 +6,7 @@ import com.lin.repopilot.mapper.CodeSymbolMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
 import com.lin.repopilot.mapper.InvestigationTaskMapper;
+import com.lin.repopilot.mapper.PatchSuggestionMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -40,12 +41,14 @@ public class StartupRecovery implements SmartInitializingSingleton {
     private final CodeSymbolMapper codeSymbolMapper;
     private final CallEdgeMapper callEdgeMapper;
     private final InvestigationTaskMapper investigationTaskMapper;
+    private final PatchSuggestionMapper patchSuggestionMapper;
     private final TransactionTemplate transactionTemplate;
 
     public StartupRecovery(CloneJobMapper cloneJobMapper, SnapshotMapper snapshotMapper,
                            WorkspaceManager workspaceManager, IndexJobMapper indexJobMapper,
                            IndexedFileMapper indexedFileMapper, CodeSymbolMapper codeSymbolMapper,
                            CallEdgeMapper callEdgeMapper, InvestigationTaskMapper investigationTaskMapper,
+                           PatchSuggestionMapper patchSuggestionMapper,
                            PlatformTransactionManager transactionManager) {
         this.cloneJobMapper = cloneJobMapper;
         this.snapshotMapper = snapshotMapper;
@@ -55,6 +58,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
         this.codeSymbolMapper = codeSymbolMapper;
         this.callEdgeMapper = callEdgeMapper;
         this.investigationTaskMapper = investigationTaskMapper;
+        this.patchSuggestionMapper = patchSuggestionMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -88,6 +92,11 @@ public class StartupRecovery implements SmartInitializingSingleton {
         if (failedInvestigations > 0) {
             log.warn("Marked {} stale investigation tasks as FAILED on startup; recorded steps were kept",
                     failedInvestigations);
+        }
+        int failedPatches = patchSuggestionMapper.failStale(
+                "服务重启导致修复建议生成中断，未完成的生成已作废", now);
+        if (failedPatches > 0) {
+            log.warn("Marked {} stale patch suggestions as FAILED on startup", failedPatches);
         }
         return indexJobMapper.failStaleJobs(
                 "服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理", now);

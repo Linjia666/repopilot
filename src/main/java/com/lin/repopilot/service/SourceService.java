@@ -107,6 +107,31 @@ public class SourceService {
     }
 
     /**
+     * Reads the complete UTF-8 text of one regular file in the snapshot (same path, sensitive
+     * name, file type, size and NUL checks as {@link #getSource}). Read-only: the snapshot
+     * workspace is never modified. File content is returned to the caller only and never logged.
+     */
+    public String readSourceText(Long snapshotId, String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            throw invalid("参数 path 不能为空");
+        }
+        String path = FileTreeService.normalizePath(rawPath);
+        if (path.isEmpty()) {
+            throw invalid("参数 path 不能为空");
+        }
+        String fileName = path.substring(path.lastIndexOf('/') + 1);
+        if (SensitiveRules.isSensitive(fileName)) {
+            throw new BizException(ErrorCode.PATH_FORBIDDEN, "敏感文件不允许读取源码");
+        }
+        RepositorySnapshot snapshot = snapshotMapper.findById(snapshotId);
+        if (snapshot == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "快照不存在");
+        }
+        Path workspaceDir = workspaceManager.resolveWithinRoot(snapshot.getWorkspacePath());
+        return loadRegularTextFile(snapshot, workspaceDir, path).content();
+    }
+
+    /**
      * Case-insensitive literal search over the Java files recorded in the given index version.
      * Only files already indexed as Java are read; sensitive names and sensitive index entries are
      * skipped before any blob lookup; non-Java files are never read. At most

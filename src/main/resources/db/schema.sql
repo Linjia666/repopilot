@@ -182,3 +182,24 @@ CREATE TABLE IF NOT EXISTS investigation_step (
     UNIQUE KEY uk_investigation_step_task_seq (task_id, seq),
     CONSTRAINT fk_investigation_step_task FOREIGN KEY (task_id) REFERENCES investigation_task (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS patch_suggestion (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    investigation_task_id BIGINT NOT NULL,
+    version INT NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    model_name VARCHAR(100) NOT NULL,
+    diff_text MEDIUMTEXT NULL,
+    edits_json MEDIUMTEXT NULL,
+    validation_json MEDIUMTEXT NULL,
+    error_code VARCHAR(40) NULL,
+    error_message VARCHAR(500) NULL,
+    duration_ms BIGINT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME(3) NULL,
+    finished_at DATETIME(3) NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_patch_task_version (investigation_task_id, version),
+    KEY idx_patch_task (investigation_task_id, id),
+    CONSTRAINT fk_patch_task FOREIGN KEY (investigation_task_id) REFERENCES investigation_task (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

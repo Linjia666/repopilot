@@ -49,4 +49,18 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    @Bean("patchExecutor")
+    public ThreadPoolTaskExecutor patchExecutor(AppProperties properties) {
+        AppProperties.Patch patch = properties.getPatch();
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(patch.getCorePoolSize());
+        executor.setMaxPoolSize(patch.getMaxPoolSize());
+        executor.setQueueCapacity(patch.getQueueCapacity());
+        executor.setThreadNamePrefix("patch-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
 }
