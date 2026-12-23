@@ -1,0 +1,7 @@
+[2026-12-23T15:56:14+08:00] runId=20261223-155614 baseUrl=http://localhost:8083 questions=1 期望 modelName=glm-4.5-flash maxSteps=14
+[2026-12-23T15:56:14+08:00] 前置检查通过：backend_reachable=GET /api/repositories; snapshot_6_index_ready=status=SUCCESS, latestSuccessJobId=3; snapshot_6_no_active_investigation=active=[]
+[2026-12-23T15:56:14+08:00] Q01 创建任务 snapshotId=6 category=错误码/异常处理 difficulty=难
+[2026-12-23T15:56:14+08:00] Q01 已创建 taskId=47 modelName=glm-4.5-flash maxSteps=14 maxDurationSeconds=120
+[2026-12-23T15:56:14+08:00] 首题配置校验：通过 actual={'modelName': 'glm-4.5-flash', 'maxSteps': 14, 'maxDurationSeconds': 120, 'indexJobId': 3}
+[2026-12-23T15:58:18+08:00] Q01 结束 taskId=47 status=BUDGET_EXCEEDED serverStatus=BUDGET_EXCEEDED steps=7 rounds=3 tools=2 duplicate=0 durationMs=120825 errorCode=BUDGET_EXCEEDED evidenceSummary=None clientElapsedMs=123870 polls=42
+[2026-12-23T15:58:18+08:00] 批次完成：aborted=False counts={"BUDGET_EXCEEDED": 1} runDir=E:\ai_dmeo\RepoPilot\docs\evaluation\runs\20261223-155614

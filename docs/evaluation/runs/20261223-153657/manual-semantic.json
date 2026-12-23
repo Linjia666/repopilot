@@ -1,0 +1,38 @@
+{
+  "runId": "20261223-153657",
+  "scoredAt": "2026-12-23T15:40:34+08:00",
+  "scorer": "assistant-manual",
+  "rules": "逐条对照 questions.json 的 answerPoints 人工打勾；covered=true 必须附报告原文 quote（来源限 problemRestatement / rootCauseHypotheses[].hypothesis / evidence[].note）；一条要点中的关键事实须全部在报告中出现才计 covered；fixSuggestions 仅作辅助，不计覆盖；未收敛无报告一律不评分（NO_REPORT）。",
+  "questions": {
+    "Q01": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "正式不评分（BUDGET_EXCEEDED，无 report_json）。补充评估步骤 #40 THOUGHT 中的未校验报告草稿：未覆盖——草稿仅写“在 fetchRepo 方法中，只有当 API 返回的仓库信息中 private 字段为 true 时，才会抛出 NOT_PUBLIC 错误”（evidence[1].note），未写出请求 `GET /repos/{owner}/{name}`，按关键事实须全部出现的严格口径记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "正式不评分（无 report_json）。补充评估草稿：未覆盖——草稿仅写“当 GitHub API 返回 404 状态码时，系统抛出 NOT_FOUND 错误，注释明确说明'未认证请求无法区分私有仓库与不存在仓库'”（evidence[0].note），未提 `get()` 方法名与完整错误文案“仓库不存在或不可访问（未认证请求无法区分私有仓库与不存在仓库）”，严格口径记未覆盖。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "正式不评分（无 report_json，不得标记 covered=true）。补充评估草稿：要点事实已覆盖——“私有仓库和不存在的仓库都返回 NOT_FOUND 的原因是：当请求没有认证 token 时，GitHub API 对私有仓库和不存在的仓库都返回 404 状态码，系统无法区分这两种情况，统一抛出 NOT_FOUND 错误。”（rootCauseHypotheses[0].hypothesis）+“NOT_PUBLIC 只在有认证 token 且能成功访问 GitHub API 并获取仓库信息的情况下才会返回，即只有当 API 能明确识别仓库为私有时才会抛出此错误。”（rootCauseHypotheses[1].hypothesis）。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "正式不评分（无 report_json）。补充评估草稿：未覆盖——草稿完全未提及 `CloneWorker` 找不到仓库记录时抛 `NOT_FOUND` 及 catch 中改为 `CLONE_FAILED`。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 46：BUDGET_EXCEEDED（14 轮 / 40 步 / 11 工具，150281ms），report_json=null、evidenceSummary=null。运行中 3 次智谱 1305（15:37:36、15:37:45、15:38:28）均按重试规则等待 5000ms 后恢复（仅 1/2 WARN，未出现 2/2 或重试耗尽）；15:38:35 进入强制收尾轮（llmRounds=13, maxSteps=14, tools=disabled），模型于 15:39:27 返回完整 JSON 草稿文本（步骤 #40 THOUGHT，llmMs=52181，1863 字符），但此时任务累计耗时 150.28s 已超过 max-duration-seconds=120，Worker 在 LLM 返回后的时长检查（InvestigationWorker:239）终止任务并记 BUDGET_EXCEEDED，草稿未进入报告校验、未生成 CONCLUSION/报告，故正式语义 NO_REPORT、证据命中 n/a、有效率 n/a。补充评估草稿（非正式）：4 条要点严格口径仅要点 3 覆盖，要点 1（缺 GET 路径）、要点 2（缺 get()/完整文案）、要点 4（完全未提 CloneWorker）未覆盖；证据草稿含 GitHubApiClient.java:109-111、40-44、RepositoryService.java:56-58，未引用 CloneWorker。模型名被端点接受，失败原因为总时长预算（重试等待与慢响应累计）而非模型不可用或语义完全错误。"
+    }
+  }
+}

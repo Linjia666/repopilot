@@ -1,0 +1,38 @@
+{
+  "runId": "20261223-155614",
+  "scoredAt": "2026-12-23T15:58:40+08:00",
+  "scorer": "assistant-manual",
+  "rules": "逐条对照 questions.json 的 answerPoints 人工打勾；covered=true 必须附报告原文 quote（来源限 problemRestatement / rootCauseHypotheses[].hypothesis / evidence[].note）；一条要点中的关键事实须全部在报告中出现才计 covered；fixSuggestions 仅作辅助，不计覆盖；未收敛无报告一律不评分（NO_REPORT）。",
+  "questions": {
+    "Q01": {
+      "points": [
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告，report=null），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+        },
+        {
+          "covered": false,
+          "sourceField": null,
+          "quote": "",
+          "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+        }
+      ],
+      "failureCategory": "预算耗尽",
+      "failureNotes": "task 47（时长预算修正后复测）：BUDGET_EXCEEDED（3 轮 / 7 步 / 2 工具，120825ms），report=null。3 轮 LLM 调用分别耗时约 34.95s、46.28s、38.81s；其中第 3 轮（15:57:36.940）遇到 1 次智谱 1305，按规则等待 5000ms 后重试成功（仅 1/2 WARN，无重试耗尽）。第 3 轮返回“未输出思考文本，直接发起工具调用（1 个）”（步骤 #7 THOUGHT），返回时任务累计约 120.8s 已超过 max-duration-seconds=120；因当时 llmRounds=2 < maxSteps-1=13，属非强制轮，Worker 在 LLM 返回后的时长检查按原逻辑终止任务（BUDGET_EXCEEDED），步骤 #7 的工具请求未执行，任务未进入强制收尾轮（无 entering forced conclusion round 日志），未生成报告。故本次复测未触达“强制收尾轮已返回报告文本仍先校验”的新路径；正式语义 NO_REPORT、证据命中 n/a、有效率 n/a。"
+    }
+  }
+}

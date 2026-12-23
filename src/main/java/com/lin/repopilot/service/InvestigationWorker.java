@@ -225,6 +225,7 @@ public class InvestigationWorker {
                         taskId, aiMessage.toolExecutionRequests().size());
             }
             String thoughtText = aiMessage.text() == null ? "" : aiMessage.text().trim();
+            boolean forcedReportReturned = forcedConclusion && !thoughtText.isEmpty();
             if (thoughtText.isEmpty()) {
                 thoughtText = forcedConclusion
                         ? "模型未输出思考文本（强制收尾轮不提供工具，工具调用请求不执行）"
@@ -236,11 +237,24 @@ public class InvestigationWorker {
                     clip(thoughtText, MAX_THOUGHT_CHARS), null, null, llmMs);
             touch(taskId, counters);
 
-            if (nanoClock.getAsLong() - startedNanos >= maxDurationNanos) {
-                terminate(taskId, BUDGET_EXCEEDED_STATUS, ErrorCode.BUDGET_EXCEEDED.name(),
-                        "达到任务总时长预算（max-duration-seconds=" + maxDurationSeconds + " 秒），已保留 "
-                                + counters.stepCount + " 条步骤与已有证据，未生成结论", startedNanos, counters);
-                return;
+            long elapsedNanos = nanoClock.getAsLong() - startedNanos;
+            if (elapsedNanos >= maxDurationNanos) {
+                if (!forcedReportReturned) {
+                    terminate(taskId, BUDGET_EXCEEDED_STATUS, ErrorCode.BUDGET_EXCEEDED.name(),
+                            "达到任务总时长预算（max-duration-seconds=" + maxDurationSeconds + " 秒），已保留 "
+                                    + counters.stepCount + " 条步骤与已有证据，未生成结论", startedNanos, counters);
+                    return;
+                }
+                // A forced-conclusion report text that arrived after the wall-clock budget is still
+                // validated: the LLM work is already paid for, so only the check result decides the
+                // outcome. The timeout fact is kept in a step and a warning log.
+                long elapsedMs = nanosToMs(elapsedNanos);
+                log.warn("Investigation task {} forced conclusion report returned after max-duration-seconds={} "
+                        + "exceeded (elapsed={}ms); validating report anyway", taskId, maxDurationSeconds, elapsedMs);
+                appendStep(recorder, counters, "THOUGHT", null, null,
+                        clip("强制收尾轮模型返回时已超过任务总时长预算（max-duration-seconds=" + maxDurationSeconds
+                                + "，已用时 " + elapsedMs + "ms）：不再因时长丢弃，继续校验报告文本", MAX_THOUGHT_CHARS),
+                        null, null, 0L);
             }
 
             if (hasToolRequests && !forcedConclusion) {

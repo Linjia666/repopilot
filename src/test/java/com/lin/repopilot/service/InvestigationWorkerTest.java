@@ -425,6 +425,54 @@ class InvestigationWorkerTest {
     }
 
     @Test
+    void forcedConclusionReportReturnedAfterDurationBudgetIsStillValidatedAndConcluded() {
+        task.setMaxSteps(1);
+        task.setMaxDurationSeconds(5);
+        String finalJson = "{\"problemRestatement\":\"p\"}";
+        when(llmClient.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            clock.addAndGet(6_000_000_000L);
+            return response(AiMessage.from(finalJson));
+        });
+        when(validator.validate(eq(finalJson), eq(6L), eq(3L), eq(12), any()))
+                .thenReturn(new InvestigationReportValidator.ValidationOutcome(true, null, sampleReport()));
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<String> reportCaptor = ArgumentCaptor.forClass(String.class);
+        verify(taskMapper).markConcluded(eq(1L), reportCaptor.capture(), anyLong(), any());
+        assertTrue(reportCaptor.getValue().contains("problemRestatement"));
+        verify(taskMapper, never()).markTerminated(anyLong(), anyString(), anyString(), anyString(), anyLong(), any());
+        List<InvestigationStep> steps = capturedSteps();
+        assertEquals(List.of("THOUGHT", "THOUGHT", "CONCLUSION"),
+                steps.stream().map(InvestigationStep::getStepType).toList());
+        assertTrue(steps.get(1).getResultSummary().contains("max-duration-seconds=5"));
+        assertTrue(steps.get(1).getResultSummary().contains("继续校验报告文本"));
+        verify(taskMapper).markConcluded(eq(1L), anyString(), eq(6000L), any());
+    }
+
+    @Test
+    void nonForcedReportTextAfterDurationBudgetStillTerminatesWithBudgetExceeded() {
+        task.setMaxSteps(10);
+        task.setMaxDurationSeconds(5);
+        String finalJson = "{\"problemRestatement\":\"p\"}";
+        when(llmClient.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            clock.addAndGet(6_000_000_000L);
+            return response(AiMessage.from(finalJson));
+        });
+
+        worker.runJob(1L);
+
+        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
+        verify(taskMapper).markTerminated(eq(1L), eq("BUDGET_EXCEEDED"), eq("BUDGET_EXCEEDED"),
+                messageCaptor.capture(), anyLong(), any());
+        assertTrue(messageCaptor.getValue().contains("max-duration-seconds=5"));
+        verify(taskMapper, never()).markConcluded(anyLong(), anyString(), anyLong(), any());
+        verify(validator, never()).validate(anyString(), anyLong(), anyLong(), anyInt(), any());
+        assertEquals(List.of("THOUGHT"),
+                capturedSteps().stream().map(InvestigationStep::getStepType).toList());
+    }
+
+    @Test
     void missingApiKeyFailsWithLlmNotConfigured() {
         when(llmClient.isConfigured()).thenReturn(false);
 

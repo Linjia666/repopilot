@@ -1,0 +1,96 @@
+{
+  "runId": "20261223-155614",
+  "startedAt": "2026-12-23T15:56:14+08:00",
+  "finishedAt": "2026-12-23T15:58:18+08:00",
+  "baseUrl": "http://localhost:8083",
+  "questionsFile": "docs\\evaluation\\questions.json",
+  "questionFilter": [
+    "Q01"
+  ],
+  "expectedConfig": {
+    "modelName": "glm-4.5-flash",
+    "maxSteps": 14,
+    "overriddenByCli": true
+  },
+  "questionTimeoutSeconds": 300,
+  "pollIntervalSeconds": 3,
+  "precheck": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "backend_reachable",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "GET /api/repositories"
+      },
+      {
+        "name": "snapshot_6_index_ready",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "status=SUCCESS, latestSuccessJobId=3"
+      },
+      {
+        "name": "snapshot_6_no_active_investigation",
+        "ok": true,
+        "httpStatus": 200,
+        "detail": "active=[]"
+      }
+    ]
+  },
+  "configCheck": {
+    "checkedOn": "Q01",
+    "expected": {
+      "modelName": "glm-4.5-flash",
+      "maxSteps": 14
+    },
+    "actual": {
+      "modelName": "glm-4.5-flash",
+      "maxSteps": 14,
+      "maxDurationSeconds": 120,
+      "indexJobId": 3
+    },
+    "ok": true
+  },
+  "aborted": false,
+  "abortReason": null,
+  "abortedAtQuestionId": null,
+  "completedAll": true,
+  "questions": [
+    {
+      "id": "Q01",
+      "snapshotId": 6,
+      "taskId": 47,
+      "createHttpStatus": 202,
+      "files": {
+        "create": "q01-create.json",
+        "detail": "q01-detail-raw.json",
+        "report": "q01-report.json",
+        "steps": "q01-steps.json"
+      },
+      "modelName": "glm-4.5-flash",
+      "maxSteps": 14,
+      "maxDurationSeconds": 120,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "httpDetailStatus": 200,
+      "indexJobId": 3,
+      "stepCount": 7,
+      "llmRounds": 3,
+      "toolCallCount": 2,
+      "duplicateCallCount": 0,
+      "durationMs": 120825,
+      "errorCode": "BUDGET_EXCEEDED",
+      "errorMessage": "达到任务总时长预算（max-duration-seconds=120 秒），已保留 7 条步骤与已有证据，未生成结论",
+      "reportPresent": false,
+      "evidenceSummary": null,
+      "warnings": null,
+      "rejectedEvidence": [],
+      "confidence": null,
+      "confidenceAdjusted": null,
+      "unresolvedEvidenceCount": null,
+      "clientElapsedMs": 123870,
+      "pollCount": 42,
+      "stepsFetchError": null
+    }
+  ]
+}

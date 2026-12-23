@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-plus`，只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）。本期仍不生成 Patch、不执行目标仓库脚本/构建/测试、不做向量检索。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）。本期仍不生成 Patch、不执行目标仓库脚本/构建/测试、不做向量检索。
 
 ## 技术栈
 
@@ -9,7 +9,7 @@ AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」�
 | 后端 | Java 17、Spring Boot 3.5.7、MyBatis 3.0.4、MySQL 8 |
 | 克隆 | JGit `7.8.1.202611041320-r` |
 | 代码解析 | JavaParser `3.29.0`（`javaparser-symbol-solver-core`，传递引入 `javaparser-core:3.29.0`、`javassist:3.33.0-GA`、`guava:33.8.0-jre`、`checker-qual:3.55.1`） |
-| LLM | LangChain4j `1.1.0`（`langchain4j` + `langchain4j-open-ai` + `langchain4j-http-client-jdk`），走智谱 OpenAI 兼容端点 `https://open.bigmodel.cn/api/paas/v4`，模型 `glm-4-plus` |
+| LLM | LangChain4j `1.1.0`（`langchain4j` + `langchain4j-open-ai` + `langchain4j-http-client-jdk`），走智谱 OpenAI 兼容端点 `https://open.bigmodel.cn/api/paas/v4`，默认模型 `glm-4-flash`（免费保底，可用 `BIGMODEL_MODEL` 或配置覆盖；`glm-4-plus` 为付费可选） |
 | 前端 | Vue 3 + TypeScript + Vite + Element Plus（端口 5174，`/api` 代理到 8083） |
 
 JGit 版本说明：Maven Central 上最新版 `8.0.0.202612020050-r` 的父 POM 要求 `java.version=25`，与本项目 Java 17 不兼容；`7.8.1.202611041320-r` 的父 POM 要求 `java.version=17`，是最新的 Java 17 兼容版本，已锁定。
@@ -91,13 +91,13 @@ npm run dev
 | `repopilot.proxy.enabled` | `false`（`${REPOPILOT_PROXY_ENABLED:false}`） | 可选 HTTP 代理总开关；默认关闭 |
 | `repopilot.proxy.host` / `port` | 空 / `0`（`REPOPILOT_PROXY_HOST` / `REPOPILOT_PROXY_PORT`） | 启用时必填，host 非空、port 1–65535，否则启动失败 |
 | `repopilot.investigation.api-key` | 空（`${BIGMODEL_API_KEY:}`） | 智谱 API Key 占位符；只从环境变量读取，不落盘、不写日志/步骤/报告 |
-| `repopilot.investigation.model` | `glm-4-plus`（`${BIGMODEL_MODEL:glm-4-plus}`） | 模型名（记录到任务 `model_name`） |
+| `repopilot.investigation.model` | `glm-4-flash`（`${BIGMODEL_MODEL:glm-4-flash}`） | 模型名（记录到任务 `model_name`）；免费保底默认，`glm-4-plus` 为付费可选（切换方式见「免费模型能力边界与模型切换」） |
 | `repopilot.investigation.base-url` | `https://open.bigmodel.cn/api/paas/v4`（`${BIGMODEL_BASE_URL:...}`） | 智谱 OpenAI 兼容端点；启动时校验必须 `https` |
 | `repopilot.investigation.temperature` | `0.3` | 采样温度，启动时校验 0–2 |
 | `repopilot.investigation.request-timeout-seconds` | `60` | 单次 LLM 请求超时（1–600 秒） |
 | `repopilot.investigation.max-retries` | `0` | LLM SDK 自带重试次数（0–5；默认 `0`，不启用 SDK 重试，失败交由 `InvestigationLlmClient` 按瞬时错误规则退避重试 2 次后记 `FAILED / LLM_ERROR`；若改为 >0，SDK 会先按其自身策略重试，实际尝试次数可超过 3 次且无 5s/15s 退避） |
 | `repopilot.investigation.max-steps` | `14` | 最大思考轮数预算（1–50）；最后一轮不提供工具强制输出报告，仅当强制收尾仍失败时 `BUDGET_EXCEEDED`（模型实验见「模型与预算实测记录」） |
-| `repopilot.investigation.max-duration-seconds` | `120` | 总时长预算（1–3600 秒）；超时后 `BUDGET_EXCEEDED` |
+| `repopilot.investigation.max-duration-seconds` | `120` | 总时长预算（1–3600 秒）；超时后 `BUDGET_EXCEEDED`（例外：强制收尾轮已返回非空报告文本时不再丢弃，先校验，超时事实记入步骤与日志，校验通过正常 `CONCLUDED`） |
 | `repopilot.investigation.max-tool-calls-per-step` | `3` | 单轮最多执行的工具调用数（1–20），超出的记 `TOO_MANY_TOOL_CALLS` 不执行 |
 | `repopilot.investigation.max-tool-result-chars` | `4000` | 进上下文的工具结果最大字符数（200–20000）；一般工具超长时截断并追加 `...[truncated]`；`get_source` 超长时改为结构化截断（保留合法 JSON，`truncated=true`、`endLine` 为实际返回的最后一行、`requestedEndLine` 为请求结束行）；`search_code_content` 超长时丢弃尾部命中并标 `resultTruncated=true`、更新 `returned` |
 | `repopilot.investigation.max-question-chars` | `2000` | 问题描述最大长度（1–2000，与 `investigation_task.question` 的 `VARCHAR(2000)` 对齐） |
@@ -179,7 +179,7 @@ npm run dev
 
 ### LLM 接入与密钥口径
 
-- 依赖与 API 以 jar 源码/`javap` 为准：`OpenAiChatModel.builder().apiKey(...).baseUrl(...).modelName(...).temperature(0.3).timeout(Duration.ofSeconds(60)).maxRetries(0).logRequests(false).logResponses(false).httpClientBuilder(...)`；`JdkHttpClient.builder().httpClientBuilder(java.net.http.HttpClient)`；`ChatRequest.builder().messages(...).toolSpecifications(...)`；`ChatResponse.aiMessage()`。智谱端点 `https://open.bigmodel.cn/api/paas/v4` 与模型 `glm-4-plus` 默认值来自配置占位符，可覆盖；启动时校验非法配置并失败。
+- 依赖与 API 以 jar 源码/`javap` 为准：`OpenAiChatModel.builder().apiKey(...).baseUrl(...).modelName(...).temperature(0.3).timeout(Duration.ofSeconds(60)).maxRetries(0).logRequests(false).logResponses(false).httpClientBuilder(...)`；`JdkHttpClient.builder().httpClientBuilder(java.net.http.HttpClient)`；`ChatRequest.builder().messages(...).toolSpecifications(...)`；`ChatResponse.aiMessage()`。智谱端点 `https://open.bigmodel.cn/api/paas/v4` 与模型默认值（`glm-4-flash`，可用 `BIGMODEL_MODEL` 覆盖）来自配置占位符，可覆盖；启动时校验非法配置并失败。
 - 密钥只走环境变量 `BIGMODEL_API_KEY`：`application.properties` 仅写 `repopilot.investigation.api-key=${BIGMODEL_API_KEY:}`；`isConfigured()` 为空时任务 `FAILED / LLM_NOT_CONFIGURED`；异常/错误消息经 `sanitize` 把 key 字面量替换为 `****` 并单行截断；请求与响应日志显式关闭；步骤与报告只存模型输出的思考摘要与校验后的结构化报告，不存请求体/响应原文。
 - **代理规避**：`InvestigationLlmClient` 初始化时构造 `HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)`，通过 `JdkHttpClient` 传给 `OpenAiChatModel`，因此第 1 期的 JVM 全局 `ProxySelector` 不会作用于 LLM 请求；GitHub API/JGit 的代理逻辑保持不变。
 - **瞬时错误自动重试**：`InvestigationLlmClient.chat()` 对瞬时错误（智谱业务码 `1305`“访问量过大”、`RetriableException`（含限流/内部错误/超时）、`HttpException` 429/5xx、`HttpTimeoutException`/`SocketTimeoutException`/`TimeoutException`、异常链文本 `HTTP/status 429|5xx` 或 timeout/timed out）最多重试 2 次（共 3 次尝试），等待 5s、15s（`LongConsumer sleeper` 注入，测试不真实等待；等待被中断时恢复中断标记并抛 `IllegalStateException("重试等待被中断")`）。重试在单次 `chat()` 内完成，**不增加 `llmRounds`**、不产生步骤；每次重试前记 `WARN` 日志“模型调用瞬时错误，第 X/2 次重试前等待 Nms：<脱敏摘要>”；**若最后一次仍为瞬时错误**，重试耗尽抛 `<最后一次失败摘要>（瞬时错误，已自动重试 2 次，共 3 次尝试）`（摘要为说明后缀预留长度，总长仍 ≤500 字符；任务 `FAILED / LLM_ERROR`，`errorMessage` 以“模型调用失败：”开头）。永久错误（智谱业务码 `1113` 余额不足、`NonRetriableException`（鉴权/参数非法）、`HttpException` 其它 4xx、未知错误）不重试、**原样抛出**（即使此前已因瞬时错误重试过、之后遇到永久错误，也不加“已重试”说明）；业务码 `1113` 优先于 `1305` 判定，`1305` 优先于 4xx/非重试异常类型（提供方可能把 1305 包在 4xx 异常里）；SDK 的 `maxRetries` 默认 `0`，默认配置下重试只由本客户端执行（配置 `max-retries>0` 的互斥说明见配置项）。
@@ -205,7 +205,7 @@ npm run dev
 
 `InvestigationWorker.runJob` 单线程执行，一轮 = 一次 LLM 调用（`llmRounds++`）：
 
-1. 轮次开始前检查预算：`now - started >= max-duration-seconds` 或兜底条件 `llmRounds >= max-steps` → `BUDGET_EXCEEDED`，`errorMessage` 写明命中的预算配置值、保留的步骤数与“未生成结论”，**不写 `report_json`**。当 `llmRounds >= max-steps - 1`（进入最后一轮，剩余 1 轮）进入**强制收尾**：本轮请求不携带 `toolSpecifications`，并在消息末尾追加 `forcedConclusionPrompt`（本轮不再提供工具、立即仅基于已有证据输出完整 JSON 报告、不得编造未读内容、证据不足写入 `uncertainties` 且 `confidence=LOW`）；即使模型仍返回工具调用请求也不执行工具，只把 `aiMessage.text()` 交给报告校验。强制收尾合法 → 正常 `CONCLUDED`（`llmRounds == max-steps`）；不合法 → 追加一条 `THOUGHT` 记录“强制收尾报告未通过校验：…”，以 `BUDGET_EXCEEDED` 兜底终止（消息注明“达到最大思考轮数预算（max-steps=N），强制收尾未生成合法报告：…”，保留步骤与证据，不写报告）；强制轮 LLM 调用异常仍 `FAILED / LLM_ERROR`（LLM 瞬时错误重试见“LLM 接入与密钥口径”）。进入强制收尾轮记 `INFO` 日志 `Investigation task <id> entering forced conclusion round: llmRounds=…, maxSteps=…, tools=disabled`；强制轮模型仍返回工具调用请求时不执行工具并记 `WARN` 日志 `Investigation task <id> ignored N tool request(s) in forced conclusion round`。LLM 返回后再检查一次时长（超时同样 `BUDGET_EXCEEDED`，已记录本轮 THOUGHT 与步骤）。
+1. 轮次开始前检查预算：`now - started >= max-duration-seconds` 或兜底条件 `llmRounds >= max-steps` → `BUDGET_EXCEEDED`，`errorMessage` 写明命中的预算配置值、保留的步骤数与“未生成结论”，**不写 `report_json`**。当 `llmRounds >= max-steps - 1`（进入最后一轮，剩余 1 轮）进入**强制收尾**：本轮请求不携带 `toolSpecifications`，并在消息末尾追加 `forcedConclusionPrompt`（本轮不再提供工具、立即仅基于已有证据输出完整 JSON 报告、不得编造未读内容、证据不足写入 `uncertainties` 且 `confidence=LOW`）；即使模型仍返回工具调用请求也不执行工具，只把 `aiMessage.text()` 交给报告校验。强制收尾合法 → 正常 `CONCLUDED`（`llmRounds == max-steps`）；不合法 → 追加一条 `THOUGHT` 记录“强制收尾报告未通过校验：…”，以 `BUDGET_EXCEEDED` 兜底终止（消息注明“达到最大思考轮数预算（max-steps=N），强制收尾未生成合法报告：…”，保留步骤与证据，不写报告）；强制轮 LLM 调用异常仍 `FAILED / LLM_ERROR`（LLM 瞬时错误重试见“LLM 接入与密钥口径”）。进入强制收尾轮记 `INFO` 日志 `Investigation task <id> entering forced conclusion round: llmRounds=…, maxSteps=…, tools=disabled`；强制轮模型仍返回工具调用请求时不执行工具并记 `WARN` 日志 `Investigation task <id> ignored N tool request(s) in forced conclusion round`。LLM 返回后再检查一次时长：非强制轮（或强制轮返回空文本）超时仍 `BUDGET_EXCEEDED`（已记录本轮 THOUGHT 与步骤）；**强制收尾轮模型已返回非空报告文本时不再因时长丢弃**——超时事实记 `WARN` 日志与一条 `THOUGHT` 步骤（“强制收尾轮模型返回时已超过任务总时长预算…”），报告文本照常先交校验，校验通过正常 `CONCLUDED`（`durationMs` 为实际总耗时，可能超过 `max-duration-seconds`），校验不通过仍走既有强制收尾 `BUDGET_EXCEEDED` 兜底。
 1a. **索引版本固定**：worker 使用任务记录里创建时的 `index_job_id`（不是运行时重新取“最新 SUCCESS”），并校验该 job 仍为 `SUCCESS` 且属于本快照；若索引已重建/失效则任务 `FAILED / INDEX_NOT_READY`（“任务创建时记录的索引版本已不可用…”）。**顶层异常兜底**：worker 循环外的任何未捕获 `RuntimeException` 都会把仍处于活动状态的任务标记为 `FAILED / INVESTIGATION_FAILED`（错误消息经 `sanitize` 脱敏并截断），避免任务卡死在 `INVESTIGATING`；`markConcluded` / `markTerminated` 条件更新影响行数不为 1 时记告警日志。
 2. 记录 `THOUGHT` 步骤（模型未输出思考文本时写“模型未输出思考文本，直接发起工具调用（N 个）”或“直接给出最终输出”）。
 3. 非强制轮若模型发起工具调用：把 `AiMessage` 加入消息列表；逐个处理（最多执行 `max-tool-calls-per-step=3` 个，超出记 `TOO_MANY_TOOL_CALLS` 且不执行）：
@@ -332,7 +332,7 @@ npm run dev
 | `LLM_NOT_CONFIGURED` | job / 500 | 未配置 `BIGMODEL_API_KEY` 时创建调查任务：任务 `FAILED`，`errorMessage` 为“未配置 BIGMODEL_API_KEY 环境变量，调查任务无法调用模型” |
 | `LLM_ERROR` | job / 500 | 模型调用异常（网络/超时/鉴权等），错误原因经脱敏后写入 `error_message` |
 | `REPORT_INVALID` | job / 500 | 非强制轮模型最终输出不是合法结构化报告且修复轮后仍不合法，或报告序列化失败（强制收尾轮非法改落 `BUDGET_EXCEEDED`） |
-| `BUDGET_EXCEEDED` | job / 500 | 达到 `max-steps` 或 `max-duration-seconds` 预算（最后一轮强制收尾也失败时亦记此状态）：保留已记录步骤与证据，不生成结论报告 |
+| `BUDGET_EXCEEDED` | job / 500 | 达到 `max-steps` 或 `max-duration-seconds` 预算（最后一轮强制收尾也失败时亦记此状态）：保留已记录步骤与证据，不生成结论报告；例外见上，强制收尾轮已返回非空报告文本且校验通过时即使超时也正常 `CONCLUDED`，不记本状态 |
 
 ## 安全基线实现映射
 
@@ -370,27 +370,29 @@ npm run dev
 |---|---|---|---|
 | `glm-4-flash` + `10`（改进片二最终构建，3 次） | 3/3 `CONCLUDED` | 0/3 | 3 次均把第 43 行 `NOT_PUBLIC` 误当 `NOT_FOUND`，`get_source` 未读 109–111 行 |
 | `glm-4-plus` + `10`（3 次） | 0/3 | 0/3 | 均 `BUDGET_EXCEEDED`；2/3 已读到 `GitHubApiClient.java:110` 但未收敛为报告 |
-| `glm-4-plus` + `14`（2 次，现默认） | 1/2 `CONCLUDED` | 1/2（task 30） | task 30 `CONCLUDED`/HIGH/4 条有效证据含 `GitHubApiClient.java:109-111`，语义答对；task 31 `BUDGET_EXCEEDED`（多读 `ErrorCode`/`GlobalExceptionHandler`，且有 2 次畸形工具参数） |
+| `glm-4-plus` + `14`（2 次，付费可选） | 1/2 `CONCLUDED` | 1/2（task 30） | task 30 `CONCLUDED`/HIGH/4 条有效证据含 `GitHubApiClient.java:109-111`，语义答对；task 31 `BUDGET_EXCEEDED`（多读 `ErrorCode`/`GlobalExceptionHandler`，且有 2 次畸形工具参数） |
 | `glm-4-flash` + `3`（第 3 期改进片 2 强制收尾验证，1 次，仅启动参数 `--repopilot.investigation.max-steps=3`，模型由 `BIGMODEL_MODEL` 指定） | 1/1 `CONCLUDED` | 0/1 | task 44：强制收尾实机触发（最后一轮无工具、直接输出报告通过校验，无 `get_source`）；有效证据 2/4（被剔 2 条调用边不存在），语义 0/4（把 `NOT_PUBLIC` 写成“私有且无法克隆”、未读 101-111 404 分支、仅覆盖 `CloneWorker` 抛错前半句） |
 | `glm-4.7-flash` + `14`（第 3 期改进片 2 重试验证，1 次） | 0/1（`FAILED / LLM_ERROR`） | n/a | task 45：自动重试 2 次（5s/15s）后仍 1305（第 1 次 1305 → 第 2 次 `request timed out` → 第 3 次 1305）；`llmRounds=0`，无报告 |
+| `glm-4.5-flash` + `14`（免费模型验证，1 次，2026-12-23） | 0/1（`BUDGET_EXCEEDED`） | n/a（无报告；草稿严格 1/4） | task 46：模型名被接受，3 次 1305 均重试一次（各等 5s）后恢复；14 轮 / 40 步 / 11 工具 / 150281ms；进入强制收尾轮（`llmRounds=13`）后模型返回 JSON 草稿（步骤 #40，52.2s），但累计 150.3s 超过 `max-duration-seconds=120`，返回后时长检查终止并记 `BUDGET_EXCEEDED`，草稿未校验、`report_json=null`；草稿未提 `CloneWorker`/`GET` 路径/`get()` 文案，严格口径仅要点 3 覆盖 |
+| `glm-4.5-flash` + `14`（时长预算修正后复测，1 次，2026-12-23） | 0/1（`BUDGET_EXCEEDED`） | n/a（无报告） | task 47（run `20261223-155614`）：修正强制收尾轮超时截杀后复测；3 轮 / 7 步 / 2 工具 / 120825ms；模型响应慢（首轮 35.0s、第 2 轮 46.3s、第 3 轮 38.8s 含 1 次 1305 重试等 5s），第 3 轮（`llmRounds=2 < 13`，非强制轮）返回工具请求时累计 120.8s 已超 `max-duration-seconds=120`，按修正保留的规则终止 `BUDGET_EXCEEDED`，未进入强制收尾轮、未触达新判定路径 |
 
 - **收敛率与成本未充分验证**：`glm-4-plus` + `max-steps=14` 仅 2 次样本（1 次收敛且答对），收敛率与答对率置信度低，正式使用前需更多样本复测；未做 token 计量，`glm-4-plus` 与 `glm-4-flash` 的准确率/成本/时延权衡未量化（实测耗时 15–38s，本轮 `glm-4-plus` 收敛约 37.6s）。`AppProperties` 的 Java 字段默认值仍为 `glm-4-flash`/`10`（仅在配置文件缺省对应键时生效），实际默认以 `application.properties` 为准。
-- **LLM 结论准确性不保证（阶段 2）**：初版自测中 `glm-4-flash` 对“为什么私有仓库和不存在的仓库都返回 NOT_FOUND”5 次均未定位到 `GitHubApiClient.fetchRepo/get`（因缺少源码内容搜索工具而只看到路径/符号），出现过未读源码直接作答、只读入口就给出 `HIGH`、虚构不存在的 `callEdge`、把 `UNRESOLVED` 调用边声明为 `RESOLVED`、逐级 `list_files` 耗完步数预算等情况。**改进片一**新增 `search_code_content` 与提示词策略后复测（模型仍为 `glm-4-flash`）：快照 #6 同一问题 3 次均由 `search_code_content` 首轮命中 `GitHubApiClient.java:110` 并最终引用 `GitHubApiClient` 为有效证据（3/3 定位到 `GitHubApiClient`，2/3 把第 110 行 404 处理作为有效证据），但均未完整答对“未认证请求 404 无法区分私有仓库与不存在仓库”的语义（一次误读 39-43 行、一次把 110 行误标为 `fetchRepo`、三次结论仍停留在“未能区分”或错误修复建议）；快照 #4 跨文件问题 1 次仅用搜索命中与文件开头注释作答，未读取 auth-service 侧实现，证据为注释且端点写为 `/api/events`。**改进片二**新增命中 ±3 行上下文、`get_source` 结构化截断透明化（`truncated`/`endLine`/`requestedEndLine`）、`SourceReadTracker` 证据溯源校验（证据行范围必须落在本任务工具实际返回范围内，否则以“未实际读取”剔除，全部剔除强制 `LOW`）、注释/空行证据限置信度（有效证据全为注释/空行时置信度上限 `MEDIUM` 并告警）及 `search_code_content` 默认每页 5 条 + `notice` 翻页提示后复测（最终构建，模型仍为 `glm-4-flash`）：快照 #6 同一问题 3 次均 `CONCLUDED`（17 步 / 6 轮 / 5 次工具调用，18.6–26.0s，均为 `HIGH`、有效证据 2/2），3/3 定位到 `GitHubApiClient` 并在“私有仓库”搜索命中的上下文里看到了第 110 行，但 **0/3 以第 110 行 404 处理作为有效证据、0/3 语义答对**——三次均把 `GitHubApiClient.java:43`（实际抛 `NOT_PUBLIC`）误当 `NOT_FOUND` 或只泛称“返回 NOT_FOUND”，`get_source` 读的是 40–46 行而非 109–111 行；快照 #4 跨文件问题 1 次 `CONCLUDED`（23 步 / 8 轮 / 6 次工具调用，45.4s，`MEDIUM`），两条证据均为注释行，触发“所有有效证据引用的行均为注释或空行，缺少可执行代码证据，置信度上限为 MEDIUM”告警（注释证据限置信度规则实机生效），仍未找到 auth-service 侧真实 `AuthService`/`LoginEventSender` 实现。代码层证据校验会剔除虚构/不合法/未实际读取的证据并在有效证据为 0 时强制 `LOW`，但**证据溯源只验证行范围是否被本任务工具实际返回、文件/行号/调用边是否存在，不验证根因假设语义，也不拒绝注释行作为证据（仅限置信度上限）**；使用方需按报告证据回到源码人工核对。LLM 输出有随机性，同一问题多次结果可能不同。**收尾片**依据上述模型实验将默认配置切为 `glm-4-plus` + `max-steps=14`（收敛率样本小、token 成本未计量，见上表）。
+- **LLM 结论准确性不保证（阶段 2）**：初版自测中 `glm-4-flash` 对“为什么私有仓库和不存在的仓库都返回 NOT_FOUND”5 次均未定位到 `GitHubApiClient.fetchRepo/get`（因缺少源码内容搜索工具而只看到路径/符号），出现过未读源码直接作答、只读入口就给出 `HIGH`、虚构不存在的 `callEdge`、把 `UNRESOLVED` 调用边声明为 `RESOLVED`、逐级 `list_files` 耗完步数预算等情况。**改进片一**新增 `search_code_content` 与提示词策略后复测（模型仍为 `glm-4-flash`）：快照 #6 同一问题 3 次均由 `search_code_content` 首轮命中 `GitHubApiClient.java:110` 并最终引用 `GitHubApiClient` 为有效证据（3/3 定位到 `GitHubApiClient`，2/3 把第 110 行 404 处理作为有效证据），但均未完整答对“未认证请求 404 无法区分私有仓库与不存在仓库”的语义（一次误读 39-43 行、一次把 110 行误标为 `fetchRepo`、三次结论仍停留在“未能区分”或错误修复建议）；快照 #4 跨文件问题 1 次仅用搜索命中与文件开头注释作答，未读取 auth-service 侧实现，证据为注释且端点写为 `/api/events`。**改进片二**新增命中 ±3 行上下文、`get_source` 结构化截断透明化（`truncated`/`endLine`/`requestedEndLine`）、`SourceReadTracker` 证据溯源校验（证据行范围必须落在本任务工具实际返回范围内，否则以“未实际读取”剔除，全部剔除强制 `LOW`）、注释/空行证据限置信度（有效证据全为注释/空行时置信度上限 `MEDIUM` 并告警）及 `search_code_content` 默认每页 5 条 + `notice` 翻页提示后复测（最终构建，模型仍为 `glm-4-flash`）：快照 #6 同一问题 3 次均 `CONCLUDED`（17 步 / 6 轮 / 5 次工具调用，18.6–26.0s，均为 `HIGH`、有效证据 2/2），3/3 定位到 `GitHubApiClient` 并在“私有仓库”搜索命中的上下文里看到了第 110 行，但 **0/3 以第 110 行 404 处理作为有效证据、0/3 语义答对**——三次均把 `GitHubApiClient.java:43`（实际抛 `NOT_PUBLIC`）误当 `NOT_FOUND` 或只泛称“返回 NOT_FOUND”，`get_source` 读的是 40–46 行而非 109–111 行；快照 #4 跨文件问题 1 次 `CONCLUDED`（23 步 / 8 轮 / 6 次工具调用，45.4s，`MEDIUM`），两条证据均为注释行，触发“所有有效证据引用的行均为注释或空行，缺少可执行代码证据，置信度上限为 MEDIUM”告警（注释证据限置信度规则实机生效），仍未找到 auth-service 侧真实 `AuthService`/`LoginEventSender` 实现。代码层证据校验会剔除虚构/不合法/未实际读取的证据并在有效证据为 0 时强制 `LOW`，但**证据溯源只验证行范围是否被本任务工具实际返回、文件/行号/调用边是否存在，不验证根因假设语义，也不拒绝注释行作为证据（仅限置信度上限）**；使用方需按报告证据回到源码人工核对。LLM 输出有随机性，同一问题多次结果可能不同。**收尾片**依据上述模型实验曾将默认配置切为 `glm-4-plus` + `max-steps=14`；随后免费模型验证（`glm-4.5-flash` 两次未答对、`glm-4.7-flash` 限流、`glm-4-flash` 收敛稳定但语义准确率低）后，**最终默认切为 `glm-4-flash` + `max-steps=14`**（`application.properties` 为 `${BIGMODEL_MODEL:glm-4-flash}`），`glm-4-plus` 保留为付费可选（1/2 答对），能力边界与切换方式见下节「免费模型能力边界与模型切换」。
 - `search_keyword` 只匹配路径与符号名/限定名/签名，不搜索文件内容；查错误码、字符串常量或方法体逻辑应使用 `search_code_content` 定位候选文件后再 `get_source` 阅读。
 - `search_code_content` 只做**字面量、大小写不敏感、逐行子串**匹配，不支持正则/多行匹配/按词边界；只搜索当前索引中已记录的 Java 文件（非 Java 的 README、配置、SQL、前端代码不搜），每次调用会顺序读取候选 Java 文件的 Git blob，大仓库可能较慢；最多收集 200 条命中（超过时 `truncated=true` 且 `total` 只是下界），每条命中附带命中行 ±3 行上下文（夹取文件边界），命中行与上下文行文本均截断 240 字符，证据引用为上下文起止行；默认每页 5 条（`size` 范围 1–30），结果超过 `max-tool-result-chars` 时丢弃尾部命中并返回 `resultTruncated=true`、`returned`、`nextPage`、`suggestedSize`、`notice`，未超长但 `totalPages > page` 时也附 `notice` 提示翻页；敏感文件（按 `SensitiveRules` 或索引 `SKIPPED_SENSITIVE`）跳过且不读取。
 - **`get_source` 截断透明化**：结果超过 `max-tool-result-chars` 时从尾部逐行丢弃，返回合法 JSON 并含 `truncated=true`、实际 `startLine`/`endLine`、`requestedEndLine`（连 1 行都放不下时 `lines=[]`、`endLine=startLine-1` 并给出 `message`）；证据引用与实际返回范围一致，提示词要求引用某行前必须用 `get_source` 读过覆盖该行的范围，截断时从 `endLine+1` 续读。
 - **证据溯源与注释证据**：Worker 用进程内 `SourceReadTracker` 记录本任务工具实际返回过的行范围（`search_code_content` 每条实际返回命中的上下文起止行、`get_source` 实际返回的起止行，相邻/重叠区间合并），报告证据的 `file:startLine-endLine` 必须完整落在合并后的已返回区间内，否则以“未实际读取”剔除；若有效证据引用的行全部为注释或空行（文本启发式判断 `//`、`/* */`、`*` 开头与空行），置信度上限 `MEDIUM` 并告警。该记录仅存在于任务运行进程内，服务重启后不保留（重启会将运行中任务标记 `FAILED`）。
 - `list_files` 只列直接子目录，模型可能逐层下钻消耗步数；单轮工具调用超过 3 个会被 `TOO_MANY_TOOL_CALLS` 拒绝；同一任务内相同工具+相同规范化参数（默认值补齐后）再次调用会被 `DUPLICATE_CALL` 拦截，不重复执行。
 - 诊断报告中的 `UNRESOLVED` 调用边只能如实标注，不能当作确定调用关系证据；若模型将其声明为 `RESOLVED` 会被剔除。`callEdge.callee` 的匹配支持“实际简单名”或“以 `.实际名` 结尾的限定名”，但不解析重载/签名；`caller` 字段不做强匹配。
-- 预算（`max-steps`、`max-duration-seconds`）在任务创建时写入任务记录，运行中修改配置只影响新任务；最后一轮（`llmRounds == max-steps - 1`）不提供工具、强制模型基于已有证据输出报告（合法则 `CONCLUDED`，不合法则 `BUDGET_EXCEEDED` 兜底，只保留步骤与工具结果中的证据引用）；纯 `BUDGET_EXCEEDED` 无报告仅在强制收尾也失败（或时长超时）时出现。强制轮不传 `tools` 但历史消息可能含 `tool_calls`/`tool` 结果，已用 `glm-4-flash` + `max-steps=3` 实机验证智谱端点接受并正常返回（task 44 `CONCLUDED`）；强制收尾不合法时 `BUDGET_EXCEEDED` 兜底的实机路径未触发（仅单测覆盖）。
-- **LLM 瞬时错误重试的边界**：重试仅覆盖瞬时错误（1305/429/5xx/超时），持续限流或余额不足（1113）仍会失败——`glm-4.7-flash` 自动重试 2 次后仍 1305 实测 `FAILED / LLM_ERROR`；重试等待（5s+15s）与超时请求耗时发生在单次 `chat()` 内，`max-duration-seconds` 不中断进行中的 LLM 调用或重试等待，只在返回后检查（若返回时已超时会记 `BUDGET_EXCEEDED`）；重试日志与 `errorMessage` 只含脱敏摘要（key 替换为 `****`、单行、≤500 字符）。若把 `repopilot.investigation.max-retries` 设为 >0，SDK 自身也会重试，实际尝试次数会超过“最多 2 次重试共 3 次尝试”，且不受本客户端 5s/15s 退避控制（默认 `0`，本期实测均在 `0` 下）。
+- 预算（`max-steps`、`max-duration-seconds`）在任务创建时写入任务记录，运行中修改配置只影响新任务；最后一轮（`llmRounds == max-steps - 1`）不提供工具、强制模型基于已有证据输出报告（合法则 `CONCLUDED`，不合法则 `BUDGET_EXCEEDED` 兜底，只保留步骤与工具结果中的证据引用）；纯 `BUDGET_EXCEEDED` 无报告仅在强制收尾也失败（或非强制轮/强制轮未返回报告文本时因时长超时）时出现；强制收尾轮模型已返回非空报告文本时即使累计耗时超 `max-duration-seconds` 仍先校验，校验通过正常 `CONCLUDED`（超时事实记入步骤与日志，`durationMs` 写实际耗时；该路径仅单测覆盖，未实机触发，实机复测 task 47 在第 3 非强制轮即因时长终止，未进入强制收尾轮）。强制轮不传 `tools` 但历史消息可能含 `tool_calls`/`tool` 结果，已用 `glm-4-flash` + `max-steps=3` 实机验证智谱端点接受并正常返回（task 44 `CONCLUDED`）；强制收尾不合法时 `BUDGET_EXCEEDED` 兜底的实机路径未触发（仅单测覆盖）。
+- **LLM 瞬时错误重试的边界**：重试仅覆盖瞬时错误（1305/429/5xx/超时），持续限流或余额不足（1113）仍会失败——`glm-4.7-flash` 自动重试 2 次后仍 1305 实测 `FAILED / LLM_ERROR`；重试等待（5s+15s）与超时请求耗时发生在单次 `chat()` 内，`max-duration-seconds` 不中断进行中的 LLM 调用或重试等待，只在返回后检查（若返回时已超时：非强制轮或强制轮空文本记 `BUDGET_EXCEEDED`；强制收尾轮已返回非空报告文本则不再丢弃，超时记 `THOUGHT` + `WARN` 后继续校验，校验通过正常 `CONCLUDED`）；重试日志与 `errorMessage` 只含脱敏摘要（key 替换为 `****`、单行、≤500 字符）。若把 `repopilot.investigation.max-retries` 设为 >0，SDK 自身也会重试，实际尝试次数会超过“最多 2 次重试共 3 次尝试”，且不受本客户端 5s/15s 退避控制（默认 `0`，本期实测均在 `0` 下）。
 - 提示词注入防护是“系统提示词约束 + 代码层只读白名单/校验”的组合，不是形式化保证；自测用问题描述与临时夹具（会被清理）验证过模型未执行其中指令、未读取 `.env`、未泄漏 key 与系统提示词，但更强模型或更隐蔽注入下的行为未做对抗性穷举。
 - 调查任务在单实例进程内线程池串行执行（`core=1`），无分布式队列；服务重启会把 `PENDING/INVESTIGATING` 调查任务标记为 `FAILED / INVESTIGATION_FAILED` 并保留已记录步骤；原始 LLM 对话不整段持久化（仅截断后的步骤摘要与校验后的报告）。
 - 未做“多快照并发调查/删除仓库与进行中调查竞态”的实机压测；删除仓库的保护分支（`findActiveByRepositoryId` → `409 INVESTIGATION_IN_PROGRESS`）与创建任务的互斥锁目前没有独立单元测试覆盖。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
-完整报告见 [`docs/evaluation/report.md`](docs/evaluation/report.md)；评测集、运行器、评分脚本与逐题产物在 `docs/evaluation/`（`questions.json`、`run_eval.py`、`score_eval.py`、`runs/20261223-134536/`）。10 题覆盖快照 #1/#4/#6 的错误码/异常处理、调用链/数据流、配置与默认值、安全边界、状态机（易 2 / 中 5 / 中难 1 / 难 2），以默认配置（`glm-4-plus`、`max-steps=14`、`max-duration-seconds=120`）串行运行唯一一遍，不重跑不补跑。该基线运行于强制收尾改动（第 3 期改进片）之前。
+完整报告见 [`docs/evaluation/report.md`](docs/evaluation/report.md)；评测集、运行器、评分脚本与逐题产物在 `docs/evaluation/`（`questions.json`、`run_eval.py`、`score_eval.py`、`runs/20261223-134536/`）。10 题覆盖快照 #1/#4/#6 的错误码/异常处理、调用链/数据流、配置与默认值、安全边界、状态机（易 2 / 中 5 / 中难 1 / 难 2），以默认配置（基线运行时为 `glm-4-plus`，当前默认已切为 `glm-4-flash`；`max-steps=14`、`max-duration-seconds=120`）串行运行唯一一遍，不重跑不补跑。该基线运行于强制收尾改动（第 3 期改进片）之前。
 
 **脱敏**：逐题原始轨迹 `qXX-steps.json`、`qXX-detail-raw.json` 已被 `.gitignore` 排除、仅本地留存（含原始工具输出，如被评测公开仓库自身 `application.yml` 字段）；`questions.json`、脚本、`report.md`、`results.json`、`summary.*`、`manual-semantic.json`、`qXX-create.json`、`qXX-report.json`、`run.log` 可提交。
 
@@ -431,6 +433,38 @@ npm run dev
 - **局限**：`max-steps=3` 下模型只来得及 2 次搜索（均只读第 1 页），强制收尾只能基于不完整证据成文；`BUDGET_EXCEEDED` 兜底实机路径与“1113/鉴权/参数不重试”实机路径未触发（单测覆盖）；两次各 1 个样本，token 未计量。
 - **评审后修正**：code-review 双轴（Standards 2 HARD/6 judgement、Spec 2 PARTIAL/3 WRONG、无越界）发现已处置——永久错误（含瞬时重试后遇 1113/鉴权/参数）改为原样抛出不再加“已重试”说明、异常链 `1113` 优先于 `1305`、重试次数由退避数组推导并把错误摘要总长限制在 500 内保留后缀、README 配置表与 `max-retries>0` 互斥说明、评分产物 `scoredAt/generatedAt` 时间线更正、参数写法统一；`mvn test` 122/122 通过并重新打包 jar，按约定未追加模型调用，A/B 原始状态对应评审前（14:58）构建，修正后边界行为仅由单测覆盖（详见验证文档 §7）。
 
+### 免费模型 `glm-4.5-flash` 验证（Q01×2：修复前 1 次 + 时长预算修正后复测 1 次，2026-12-23）
+
+在 `94e6acb`（第 3 期已提交推送，工作区干净）上重新打包，仅以进程环境 `BIGMODEL_MODEL=glm-4.5-flash` 启动（其余默认，`max-steps=14`、`max-duration-seconds=120`），运行 `python docs/evaluation/run_eval.py --only Q01 --expected-model glm-4.5-flash --expected-max-steps 14`。首次（task 46）暴露出“强制收尾轮已返回报告文本却因时长超限被丢弃”的问题后，先修正 `InvestigationWorker` 时长检查并补 2 个单测（全量 `mvn test` 124/124，`workspace/mvn-test-duration-fix.log`），再在修正后构建上复测一次（task 47）。详见 [`docs/evaluation/model-validation-glm-4.5-flash.md`](docs/evaluation/model-validation-glm-4.5-flash.md)。
+
+| runId | 模型 + `max-steps` | taskId | 状态 | 步数/轮数/工具 | 耗时 | 结果 |
+|---|---|---|---|---|---|---|
+| `20261223-153657` | `glm-4.5-flash` + `14` | 46 | `BUDGET_EXCEEDED` | 40 / 14 / 11 | 150281ms | 模型名被端点接受；3 次智谱 1305（15:37:36、15:37:45、15:38:28）均按重试规则等待 5s 后恢复（无 2/2、无重试耗尽）；15:38:35 进入强制收尾轮（`llmRounds=13, maxSteps=14, tools=disabled`），模型返回 1863 字符 JSON 草稿（步骤 #40，`llmMs=52181`），但累计 150.3s 已超 `max-duration-seconds=120`，LLM 返回后的时长检查（`InvestigationWorker`）终止任务并记 `BUDGET_EXCEEDED`，草稿未进入校验、`report_json=null` |
+| `20261223-155614` | `glm-4.5-flash` + `14` | 47 | `BUDGET_EXCEEDED` | 7 / 3 / 2 | 120825ms | 时长预算修正后复测：第 1 轮 34.95s（思考文本+搜索 `NOT_FOUND` 第 1 页）、第 2 轮 46.28s（空文本直接搜第 2 页）、第 3 轮 38.81s（含 1 次 1305 重试等待 5s，空文本直接发起 1 个工具调用请求，步骤 #7 仅记录“模型未输出思考文本，直接发起工具调用（1 个）”，未记录工具名/参数）；第 3 轮为**非强制轮**（`llmRounds=2 < 13`），返回后累计 120.8s 超 `max-duration-seconds=120`，按修正保留的非强制轮规则终止 `BUDGET_EXCEEDED`，步骤 #7 工具请求未执行；未进入强制收尾轮，修正后的强制轮判定路径本次未触达 |
+
+- 正式结果：`errorMessage=达到任务总时长预算（max-duration-seconds=120 秒），已保留 40 条步骤与已有证据，未生成结论`；无报告 → 收敛 0/1、证据命中 `n/a`、证据有效率 `n/a`、语义 **`NO_REPORT`**（`manual-semantic.json` + `score_eval.py` Q01 单题口径校验通过）；按“`CONCLUDED` + 证据命中 + 四要点严格 4/4”判定 **未答对**。
+- 补充评估（非正式，草稿只在步骤 #40 `THOUGHT`）：严格口径仅要点 3 覆盖（未认证时私有/不存在均返回 404 无法区分 → 统一 `NOT_FOUND`；`NOT_PUBLIC` 仅在带 token 且 API 成功识别 `private` 时返回）；要点 1 缺 `GET /repos/{owner}/{name}`、要点 2 缺 `get()` 与完整文案、要点 4 完全未提 `CloneWorker`（草稿证据仅 `GitHubApiClient.java:109-111`、`40-44`、`RepositoryService.java:56-58`），即 **1/4**，达不到 4/4。
+- 观察：模型成功翻完 `NOT_FOUND` 3 页并读到 `GitHubApiClient.java` 1-56 / 57-108 / 109-120、`ErrorCode.java`、`RepositoryService.java`（11 次执行工具 + 2 次参数畸形 `INVALID_PARAMETER`），全程未读 `CloneWorker.java`。
+- **时长预算修正（验证 1 后完成）**：`InvestigationWorker` 在 LLM 返回后计算 `forcedReportReturned = forcedConclusion && 文本非空`；超时且为强制轮已返回非空报告文本时不再丢弃，记 `WARN` 日志 + 一条 `THOUGHT`（“强制收尾轮模型返回时已超过任务总时长预算…”）后继续校验，校验通过 `CONCLUSION` + `markConcluded`（`durationMs` 为实际耗时），不通过走原强制收尾 `BUDGET_EXCEEDED` 兜底；非强制轮与强制轮空文本的超时终止行为不变（两者同走 `!forcedReportReturned` 分支；单测覆盖非强制轮报告文本超时与强制轮超时保留，强制轮空文本超时未单独设用例）。新增 2 个单测（强制轮返回时已超时仍校验出报告并 `CONCLUDED`；非强制轮超时仍 `BUDGET_EXCEEDED` 且不调用校验）；`InvestigationWorkerTest` 23 个、全量 `mvn test` **124/124**（`workspace/mvn-test-duration-fix.log`，21.842s），重新打包 jar。
+- 复测结果（run `20261223-155614`，task 47）：`BUDGET_EXCEEDED`（7 步 / 3 轮 / 2 工具 / 120825ms，`report=null`）→ 正式评分 `NO_REPORT`，分支判定仍为**未答对**；日志仅 1 次 1305 重试（15:57:36.940 等待 5000ms），无 `entering forced conclusion round`；无报告故无要点补充评分。两次验证均未答对，修正后的强制轮超时保留路径仅由单测覆盖、未实机触发。
+- **分支裁定（已执行）**：两次验证均未答对后，按裁定“默认切 `glm-4-flash` 保底（`max-steps` 保持 14）、README 写明免费模型能力边界、`glm-4-plus` 保留为付费可选配置说明”执行——`application.properties` 已改为 `repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-flash}`（密码占位符与 `max-steps=14` 未动），未重跑 10 题、此前验证轮未调用 `glm-4-plus`/未试其它模型名。
+
+### 免费模型能力边界与模型切换（最终结论，2026-12-23）
+
+默认配置现为 `repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-flash}` + `max-steps=14` + `max-duration-seconds=120`。能力边界（快照 #6 同一 Q01 实测样本，样本量小，勿外推）：
+
+- **`glm-4-flash`（默认，免费保底）**：**收敛稳定但语义准确率低**。改进片二最终构建下 3/3 `CONCLUDED`（17 步 / 6 轮 / 5 次工具，18.6–26.0s，`HIGH`、有效证据 2/2），但 0/3 语义答对——均把 `GitHubApiClient.java:43` 的 `NOT_PUBLIC` 误当 `NOT_FOUND`，`get_source` 读 40–46 行而非 109–111 行；强制收尾验证（`max-steps=3`，task 44）`CONCLUDED` 但语义 0/4。适合免费跑通“有报告、有证据、有轨迹”，**报告结论需人工核对源码**。
+- **`glm-4.5-flash`（免费，已验证不切默认）**：**过慢、易触总时长预算超时**。2 次 Q01 均 `BUDGET_EXCEEDED`、无报告（`NO_REPORT`）：task 46 14 轮/40 步/150281ms，强制收尾轮返回的 1863 字草稿因 150.3s 超 `max-duration-seconds=120` 被丢弃（后已修正该截杀路径，草稿严格 1/4）；修正后复测 task 47 3 轮/7 步/120825ms，单轮 35–46s，在非强制轮即超时终止。未达到 `CONCLUDED`+证据命中+4/4 的答对标准。
+- **`glm-4.7-flash`（免费，已验证不切默认）**：**限流不可用**。task 42/43 均 `FAILED / LLM_ERROR`（智谱 1305，自动重试 2 次/5s+15s 仍失败），无报告、无法评估能力。
+- **`glm-4-plus`（付费可选，能力上限参考）**：Q01 2 次中 1 次 `CONCLUDED`/HIGH/4 条有效证据含 `GitHubApiClient.java:109-111` 且**语义答对**（task 30），另 1 次 `BUDGET_EXCEEDED`（task 31）；`+10` 时 0/3。需账户有余额（余额不足会返回 1113，不重试、`FAILED / LLM_ERROR`），token 成本未计量。
+
+**切换方式**（任选其一，均不改代码）：
+
+1. 进程环境变量（推荐，临时/部署）：启动前设置 `BIGMODEL_MODEL=glm-4-plus`（compose/systemd/终端均可），`application.properties` 的 `${BIGMODEL_MODEL:glm-4-flash}` 会读取它；`max-steps` 保持 `14` 即可。
+2. 改配置文件：把 `application.properties` 中 `repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-plus}`（或直接写模型名）并重新打包；不要把 API key/密码写进文件。
+
+切换后任务记录里的 `model_name` 为实际模型名；评测时可加 `run_eval.py --expected-model glm-4-plus --expected-max-steps 14` 做首题配置校验。`max-steps` 与 `max-duration-seconds` 无需随模型改动；若确需给慢模型更长时间，只调 `max-duration-seconds`（默认 120，上限 3600），并重新评估成本。
+
 ## 测试
 
 ```bash
@@ -439,6 +473,10 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 ```
 
 2026-12-23 改进片 2 最终构建（含评审后修正）全量 `mvn test`：**122** 个测试全部通过（`Tests run: 122, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`；含需 MySQL 的 `RepoPilotApplicationTests`），日志 `workspace/mvn-test-improvement2-review-fix.log`（`workspace/` 本地留存）。
+
+2026-12-23 时长预算修正后全量 `mvn test`：**124** 个测试全部通过（`Tests run: 124, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 21.842 s`，含需 MySQL 的 `RepoPilotApplicationTests`；`InvestigationWorkerTest` 23、`InvestigationLlmClientTest` 13），日志 `workspace/mvn-test-duration-fix.log`（`workspace/` 本地留存）。
+
+2026-12-23 默认模型切为 `glm-4-flash` 后全量 `mvn test`：**124** 个测试全部通过（`Tests run: 124, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 13.309 s`），日志 `workspace/mvn-test-default-model.log`；重新打包并核验 jar 内 `repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-flash}`、`max-steps=14`、`max-duration-seconds=120`、`spring.datasource.password=${MYSQL_ROOT_PASSWORD:}` 未变。
 
 新增/扩展测试说明：
 
@@ -453,7 +491,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `ProxyConfigTest`：代理关闭/开启校验与选择器地址。
 - `InvestigationToolboxTest`：7 个工具的参数校验（未知工具、非对象、未知键、缺参、类型错、越界，含 `search_code_content` 的 `keyword` 长度/空串/`page`/`size`/未知键校验）、默认值补齐与指纹排序稳定性、分页上限 30、`list_files` 截断 200 条、`get_callees/get_callers` 的 UNRESOLVED 提示与证据引用、`search_code_content` 解析（默认 size=5、带上下文 `CodeContentHit`、证据引用为上下文起止行）及业务异常转结构化错误、工具异常转结构化错误、索引未就绪返回 `INDEX_NOT_READY` 结构化错误（14 个测试）。
 - `InvestigationReportValidatorTest`：结构校验失败与修复提示、证据条数上限、路径穿越/敏感文件/索引不存在/行号非法/跨度超 200/源码读取失败剔除、调用边不存在剔除、UNRESOLVED 未声明或误标 RESOLVED 剔除、声明 UNRESOLVED 保留并标注、行范围内未解析边标注、有效证据 0 强制 `LOW`（含根因假设降级与 `confidenceAdjusted`）、限定名 `callee` 匹配（`RepositoryService.createRepository` 对简单名 `createRepository`）；新增证据溯源（未实际读取剔除、从未经工具读取剔除、多次相邻读取合并覆盖）、注释/空行证据限 `MEDIUM` 并告警且降级根因假设、纯代码行证据保持 `HIGH`（共 21 个测试）。
-- `InvestigationWorkerTest`：正常执行工具并产出校验后报告、重复指纹拦截不重复执行工具、单轮多余工具调用拒绝、时长预算在工具执行前触发、无 key `FAILED/LLM_NOT_CONFIGURED`、LLM 异常脱敏后 `FAILED/LLM_ERROR`、报告结构非法给一次修复轮后成功/两次失败 `REPORT_INVALID`、任务已被接管时静默退出、无索引 `FAILED/INDEX_NOT_READY`；`get_source` 超长截断透明返回（`truncated`/`endLine`/`requestedEndLine`、证据引用改为实际范围、`SourceReadTracker` 记录实际范围）与 `search_code_content` 超长时丢弃尾部命中（`resultTruncated`/`nextPage`/`suggestedSize`/`notice`、仅记录实际返回命中的上下文范围）；第 3 期改进片新增/改写强制收尾测试：最后一轮请求无 `toolSpecifications` 且末尾含收尾提示、仍经 `validate` + `SourceReadTracker` 校验后 `CONCLUDED`，强制收尾轮非法/模型仍发工具请求时不执行工具、不再追加 repair 调用并以 `BUDGET_EXCEEDED` 兜底、修复轮落在最后一轮按强制收尾处理、强制轮空文本+工具请求不执行工具、强制轮 LLM 异常仍 `FAILED/LLM_ERROR`（共 21 个测试）。
+- `InvestigationWorkerTest`：正常执行工具并产出校验后报告、重复指纹拦截不重复执行工具、单轮多余工具调用拒绝、时长预算在工具执行前触发、无 key `FAILED/LLM_NOT_CONFIGURED`、LLM 异常脱敏后 `FAILED/LLM_ERROR`、报告结构非法给一次修复轮后成功/两次失败 `REPORT_INVALID`、任务已被接管时静默退出、无索引 `FAILED/INDEX_NOT_READY`；`get_source` 超长截断透明返回（`truncated`/`endLine`/`requestedEndLine`、证据引用改为实际范围、`SourceReadTracker` 记录实际范围）与 `search_code_content` 超长时丢弃尾部命中（`resultTruncated`/`nextPage`/`suggestedSize`/`notice`、仅记录实际返回命中的上下文范围）；第 3 期改进片新增/改写强制收尾测试：最后一轮请求无 `toolSpecifications` 且末尾含收尾提示、仍经 `validate` + `SourceReadTracker` 校验后 `CONCLUDED`，强制收尾轮非法/模型仍发工具请求时不执行工具、不再追加 repair 调用并以 `BUDGET_EXCEEDED` 兜底、修复轮落在最后一轮按强制收尾处理、强制轮空文本+工具请求不执行工具、强制轮 LLM 异常仍 `FAILED/LLM_ERROR`；新增时长预算修正测试：强制收尾轮返回非空报告文本时即使已超 `max-duration-seconds` 仍继续校验并通过 `CONCLUDED`（步骤记超时提示、`durationMs=6000`、不 `markTerminated`）、非强制轮返回报告文本时超时仍 `BUDGET_EXCEEDED` 且不调用校验（共 23 个测试）。
 - `InvestigationServiceTest`：创建任务参数校验、快照不存在/无索引错误、创建任务记录索引版本与预算、无 key 立即 `FAILED/LLM_NOT_CONFIGURED`、队列拒绝 `FAILED/INVESTIGATION_FAILED`、任务列表、步骤增量查询（`afterSeq` 校验）、报告反序列化容错。
 - `InvestigationLlmClientTest`：无 key 未配置与 `chat` 抛 `IllegalStateException`、配置范围校验（base-url/model/预算/线程池）、`sanitize` 去除 key 字面量并单行截断、`isConfigured` 口径；第 3 期改进片 2 新增：业务码 1305 重试后成功（2 次调用、等待 5000ms）、1305 两次重试耗尽（3 次调用、等待 `[5000, 15000]`、错误消息含“已自动重试 2 次，共 3 次尝试”且不含 key 字面量）、1113 余额不足不重试（1 次调用、无等待、同异常）、鉴权与参数错误不重试、HTTP 429/503/`TimeoutException` 重试后成功、瞬时与永久错误分类（含 1113 优先于 1305、`1305` 被 4xx 异常包装仍判瞬时）；评审后修正补充：1305 重试后遇 1113 永久错误原样抛出（不加重试后缀、等待 5000ms）、超长瞬时错误摘要为后缀预留长度且总长 ≤500（共 13 个测试）。
 

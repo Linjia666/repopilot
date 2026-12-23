@@ -3,10 +3,10 @@
 - **运行日期**：2026-12-23（+08:00）
 - **runId**：`20261223-134536`（产物目录 `docs/evaluation/runs/20261223-134536/`）
 - **被测版本**：`e00f118`（第 2 期 Agent 调查收尾，代码未改动），以 `mvn -q -DskipTests package` 重新打包后的 `target/repopilot-0.0.1-SNAPSHOT.jar` 启动
-- **模型与预算（默认配置，无环境覆盖）**：`glm-4-plus`，`max-steps=14`，`max-duration-seconds=120`，`temperature=0.3`，`request-timeout-seconds=60`，`max-retries=0`，`max-tool-calls-per-step=3`，`max-tool-result-chars=4000`，`max-evidence-items=12`，调查线程池 `1/1` 串行
+- **模型与预算（默认配置，无环境覆盖；基线运行时默认）**：`glm-4-plus`，`max-steps=14`，`max-duration-seconds=120`，`temperature=0.3`，`request-timeout-seconds=60`，`max-retries=0`，`max-tool-calls-per-step=3`，`max-tool-result-chars=4000`，`max-evidence-items=12`，调查线程池 `1/1` 串行（当前默认模型已切为 `glm-4-flash`，见 §12）
 - **运行方式**：`python docs/evaluation/run_eval.py`，按 Q01→Q10 串行创建任务（每题 POST 一次），每 3 秒轮询，单题上限 300 秒；**整批只跑一遍，不重跑、不补跑**；`aborted=false`，首题配置校验通过（返回 `modelName=glm-4-plus`、`maxSteps=14`、`maxDurationSeconds=120`、`indexJobId=3`）
 - **重要事件**：Q08 运行到第 8 轮后，智谱接口开始返回业务错误 `{"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}`；Q08 因此 `FAILED / LLM_ERROR`，Q09、Q10 创建后首轮调用即失败（0 步）。按“不重跑、不补跑”口径如实记录，未更换 key、未改配置。
-- **版本说明**：本基线运行于 `e00f118`（尚未包含第 3 期改进片的“最后一轮强制收尾”改动）；强制收尾后的模型验证见 [`model-validation-glm-4.7-flash.md`](model-validation-glm-4.7-flash.md)；第 3 期改进片 2（LLM 瞬时错误重试 + 强制收尾实机触发）验证见 [`model-validation-improvement2.md`](model-validation-improvement2.md)。
+- **版本说明**：本基线运行于 `e00f118`（尚未包含第 3 期改进片的“最后一轮强制收尾”改动）；强制收尾后的模型验证见 [`model-validation-glm-4.7-flash.md`](model-validation-glm-4.7-flash.md)；第 3 期改进片 2（LLM 瞬时错误重试 + 强制收尾实机触发）验证见 [`model-validation-improvement2.md`](model-validation-improvement2.md)；免费模型 `glm-4.5-flash` Q01 验证（`94e6acb` 首测 `BUDGET_EXCEEDED`/NO_REPORT；随后修正“强制收尾轮报告文本被时长预算截杀”并在修正后构建复测 task 47 仍 `BUDGET_EXCEEDED`/NO_REPORT；两次均未答对 → 最终默认模型切为 `glm-4-flash` 保底，`glm-4-plus` 保留为付费可选，见 §12）见 [`model-validation-glm-4.5-flash.md`](model-validation-glm-4.5-flash.md)。
 - **脱敏与原始轨迹**：逐题原始轨迹 `qXX-steps.json`、`qXX-detail-raw.json` **仅本地留存，已被 `.gitignore` 排除、不入 git**（含原始工具输出，例如被评测公开仓库自身 `application.yml` 的字段）；`questions.json`、`report.md`、脚本、`results.json`、`summary.json`、`summary.md`、`manual-semantic.json`、`qXX-create.json`、`qXX-report.json`、`run.log` 保留可提交。
 
 ## 1. 核心结果（失败全列）
@@ -28,7 +28,7 @@
 
 **结论（直说）**：
 
-1. 本轮 10 题 **没有一道“综合通过”**；默认 `glm-4-plus` + `max-steps=14` 在本评测集上未达到可交付的诊断质量。
+1. 本轮 10 题 **没有一道“综合通过”**；基线运行时默认 `glm-4-plus` + `max-steps=14` 在本评测集上未达到可交付的诊断质量（当前默认模型已切为 `glm-4-flash`，见 §12）。
 2. 两道 `CONCLUDED` 题都出现了“证据校验通过（文件/行号/实际读取均有效）但报告没有回答完整问题”的情况：Q02 要点覆盖 **0/5**、Q05 **2/5**；说明当前代码层证据校验**不能替代语义正确性判断**。
 3. 5 道题在 14 轮内耗尽步数预算；其中 Q01 已读到 `GitHubApiClient.java` 的 39-44、109-111 两处关键代码，Q06 在 2 次 `search_keyword` 后连续 5 次 `get_source`（总第 7 次工具调用、步骤 #20）就已读完全部 5 个期望文件，仍未收敛出结论——预算与“何时停止探索并成文”是当前主要卡点。
 4. 3 道题（Q08/Q09/Q10）因**外部账户余额不足（1113）**未能完成有效评测，本轮数字不能代表这 3 题的模型能力；按规范未补跑，需充值后另行评测。
@@ -181,7 +181,7 @@
 
 ## 7. 模型与配置（运行时核对）
 
-- `.jar` 内 `BOOT-INF/classes/application.properties` 核对结果：
+- `.jar` 内 `BOOT-INF/classes/application.properties` 核对结果（基线 `e00f118` 构建时；当前已切默认模型为 `${BIGMODEL_MODEL:glm-4-flash}`，见 §12）：
   - `spring.datasource.password=${MYSQL_ROOT_PASSWORD:}`（占位符，未写明文）
   - `repopilot.investigation.api-key=${BIGMODEL_API_KEY:}`
   - `repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-plus}`
@@ -241,6 +241,13 @@ python docs/evaluation/score_eval.py --run-dir docs/evaluation/runs/20261223-134
   3. Q06 原文写“前 5 次工具调用读完 5 个期望文件”，实际为 2 次 `search_keyword` 后的连续 5 次 `get_source`（总第 7 次工具调用、第 7 轮） → 已修正报告、`manual-semantic.json` 与 README。
   4. 复现命令原写 `--run-id 20261223-134536` 与 `os.makedirs(exist_ok=False)` 冲突、README 小节指引不精确 → 已改为默认时间戳运行并注明目录已存在会拒绝执行；README 改为指向第 6 节（语义明细第 5 节）。
 - **评审后动作**：仅修改 `run_eval.py` 的未触发分支与文档/人工评分说明文字；随后重跑 `score_eval.py` 复核（确定性、无 LLM 调用），断言所有汇总数字与校验结果保持不变（收敛 2/10、证据命中 2/10、有效 9/9、均值 29.8/10.0/9.7/13613.3ms、FULL 0 / PARTIAL 1 / WRONG 1 / NO_REPORT 8、失败分类 5/2/3）。**未重跑任何调查任务、未调用任何 LLM。**
+
+## 12. 最终模型决策（2026-12-23）
+
+- **结论**：默认配置从 `glm-4-plus` + `14` 切为 **`glm-4-flash` + `max-steps=14`**（`application.properties` 为 `repopilot.investigation.model=${BIGMODEL_MODEL:glm-4-flash}`；`max-duration-seconds=120`、密码占位符 `${MYSQL_ROOT_PASSWORD:}` 未动）。`glm-4-plus` 保留为付费可选配置。
+- **依据**（均为快照 #6 的 Q01 实测，样本量小、未计量 token）：免费模型中 `glm-4-flash` 收敛稳定（改进片二最终构建 3/3 `CONCLUDED`，18.6–26.0s，强制收尾验证 task 44 亦 `CONCLUDED`）但语义准确率低（0/3、task 44 0/4，均误读 `NOT_PUBLIC`/`NOT_FOUND`）；`glm-4.5-flash` 过慢超总时长预算（task 46/47 均 `BUDGET_EXCEEDED`/`NO_REPORT`，单轮 35–46s）；`glm-4.7-flash` 被上游 1305 限流（task 42/43 `FAILED / LLM_ERROR`）；`glm-4-plus` 2 次中 1 次 `CONCLUDED` 且语义答对（task 30），但需付费余额（Q08–Q10 曾因 1113 余额不足失败）。
+- **能力边界与切换方式**：见 README「免费模型能力边界与模型切换」；评测文档见 `model-validation-glm-4.5-flash.md`、`model-validation-glm-4.7-flash.md`、`model-validation-improvement2.md`。
+- **范围**：本次仅改默认模型配置与文档，未重跑 10 题评测（§1–§6 的 `glm-4-plus` 基线数字仍为历史基线，不代表当前免费默认模型表现），未做 git 写操作。
 
 ## 附录 A：逐题任务原文状态（`results.json` 摘要）
 

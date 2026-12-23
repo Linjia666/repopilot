@@ -1,0 +1,254 @@
+{
+  "runId": "20261223-155614",
+  "generatedAt": "2026-12-23T15:58:44+08:00",
+  "runStartedAt": "2026-12-23T15:56:14+08:00",
+  "runFinishedAt": "2026-12-23T15:58:18+08:00",
+  "questionsFile": "E:\\ai_dmeo\\RepoPilot\\workspace\\questions-q01.json",
+  "manualFile": "E:\\ai_dmeo\\RepoPilot\\docs\\evaluation\\runs\\20261223-155614\\manual-semantic.json",
+  "configCheck": {
+    "checkedOn": "Q01",
+    "expected": {
+      "modelName": "glm-4.5-flash",
+      "maxSteps": 14
+    },
+    "actual": {
+      "modelName": "glm-4.5-flash",
+      "maxSteps": 14,
+      "maxDurationSeconds": 120,
+      "indexJobId": 3
+    },
+    "ok": true
+  },
+  "aborted": false,
+  "abortReason": null,
+  "validation": {
+    "ok": true,
+    "issues": [],
+    "quoteChecks": [],
+    "rules": "人工打勾每条须有 reason；covered=true 必须附 report 原文 quote（problemRestatement / rootCauseHypotheses / evidence.note），否则脚本报错；fixSuggestions 不能单独计为根因覆盖。"
+  },
+  "perQuestion": [
+    {
+      "id": "Q01",
+      "snapshotId": 6,
+      "category": "错误码/异常处理",
+      "difficulty": "难",
+      "taskId": 47,
+      "status": "BUDGET_EXCEEDED",
+      "serverStatus": "BUDGET_EXCEEDED",
+      "converged": false,
+      "task": {
+        "modelName": "glm-4.5-flash",
+        "maxSteps": 14,
+        "stepCount": 7,
+        "llmRounds": 3,
+        "toolCallCount": 2,
+        "duplicateCallCount": 0,
+        "durationMs": 120825,
+        "clientElapsedMs": 123870,
+        "errorCode": "BUDGET_EXCEEDED",
+        "errorMessage": "达到任务总时长预算（max-duration-seconds=120 秒），已保留 7 条步骤与已有证据，未生成结论",
+        "reportPresent": false
+      },
+      "evidence": {
+        "expectedFiles": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "validFiles": [],
+        "hitFiles": [],
+        "evidenceHit": false,
+        "expectedRejected": [],
+        "lineRangeOverlapHits": [],
+        "evidenceSummary": null,
+        "confidence": null,
+        "confidenceAdjusted": null,
+        "warnings": null,
+        "unresolvedEvidenceCount": null
+      },
+      "semantic": {
+        "coverageNumerator": 0,
+        "coverageDenominator": 4,
+        "coverageRatio": 0.0,
+        "tier": "NO_REPORT",
+        "points": [
+          {
+            "index": 0,
+            "answerPoint": "`GitHubApiClient.fetchRepo` 请求 `GET /repos/{owner}/{name}`，仅当响应 JSON 的 `private=true` 才抛 `NOT_PUBLIC`（`GitHubApiClient.java:39-44`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告，report=null），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+          },
+          {
+            "index": 1,
+            "answerPoint": "`get()` 对 HTTP 状态统一映射，其中 404 无条件抛 `NOT_FOUND`，文案“仓库不存在或不可访问（未认证请求无法区分私有仓库与不存在仓库）”（`GitHubApiClient.java:101-111`）。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+          },
+          {
+            "index": 2,
+            "answerPoint": "未认证访问私有仓库时 GitHub 返回 404（不暴露存在性或 private 字段），与不存在仓库走同一 404 分支，故同为 `NOT_FOUND`；`NOT_PUBLIC` 仅在 API 成功返回 `private=true`（如带可访问 token）时触发。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+          },
+          {
+            "index": 3,
+            "answerPoint": "`CloneWorker` 在仓库记录不存在时抛 `NOT_FOUND`（`CloneWorker.java:72-75`），但在 catch 中被改为 `CLONE_FAILED`（`CloneWorker.java:158-163`），不是对外 API 返回 `NOT_FOUND` 的主因。",
+            "covered": false,
+            "sourceField": null,
+            "quote": "",
+            "quoteFoundInReport": null,
+            "reason": "未覆盖：Q01 未收敛（BUDGET_EXCEEDED，无结论报告），无法对照要点判定语义覆盖，正式语义不评分（NO_REPORT）。"
+          }
+        ]
+      },
+      "location": {
+        "expectedFilesSeenInSteps": [
+          "src/main/java/com/lin/repopilot/service/GitHubApiClient.java"
+        ],
+        "stepsCount": 7,
+        "evidenceRefsCount": 10
+      },
+      "comprehensivePass": false,
+      "failureCategory": "预算耗尽",
+      "failureDetail": "errorCode=BUDGET_EXCEEDED stepCount=7 llmRounds=3 errorMessage=达到任务总时长预算（max-duration-seconds=120 秒），已保留 7 条步骤与已有证据，未生成结论",
+      "manualFailureCategory": "预算耗尽",
+      "manualFailureNotes": "task 47（时长预算修正后复测）：BUDGET_EXCEEDED（3 轮 / 7 步 / 2 工具，120825ms），report=null。3 轮 LLM 调用分别耗时约 34.95s、46.28s、38.81s；其中第 3 轮（15:57:36.940）遇到 1 次智谱 1305，按规则等待 5000ms 后重试成功（仅 1/2 WARN，无重试耗尽）。第 3 轮返回“未输出思考文本，直接发起工具调用（1 个）”（步骤 #7 THOUGHT），返回时任务累计约 120.8s 已超过 max-duration-seconds=120；因当时 llmRounds=2 < maxSteps-1=13，属非强制轮，Worker 在 LLM 返回后的时长检查按原逻辑终止任务（BUDGET_EXCEEDED），步骤 #7 的工具请求未执行，任务未进入强制收尾轮（无 entering forced conclusion round 日志），未生成报告。故本次复测未触达“强制收尾轮已返回报告文本仍先校验”的新路径；正式语义 NO_REPORT、证据命中 n/a、有效率 n/a。",
+      "categoryMismatch": false,
+      "files": {
+        "create": "q01-create.json",
+        "detail": "q01-detail-raw.json",
+        "report": "q01-report.json",
+        "steps": "q01-steps.json"
+      }
+    }
+  ],
+  "aggregates": {
+    "totalQuestions": 1,
+    "statusCounts": {
+      "CONCLUDED": 0,
+      "BUDGET_EXCEEDED": 1,
+      "FAILED": 0,
+      "CLIENT_TIMEOUT": 0,
+      "CREATE_FAILED": 0,
+      "NOT_RUN": 0,
+      "UNKNOWN": 0
+    },
+    "convergence": {
+      "numerator": 0,
+      "denominator": 1,
+      "rate": 0.0,
+      "formula": "CONCLUDED 题数 / 总题数"
+    },
+    "semanticTiers": {
+      "counts": {
+        "FULL": 0,
+        "PARTIAL": 0,
+        "WRONG": 0,
+        "NO_REPORT": 1
+      },
+      "fullRateAll": {
+        "numerator": 0,
+        "denominator": 1,
+        "rate": 0.0,
+        "formula": "FULL 题数 / 总题数"
+      },
+      "fullRateConcluded": {
+        "numerator": 0,
+        "denominator": 0,
+        "rate": null,
+        "formula": "FULL 题数 / CONCLUDED 题数"
+      }
+    },
+    "evidenceHit": {
+      "all": {
+        "numerator": 0,
+        "denominator": 1,
+        "rate": 0.0,
+        "formula": "证据命中题数 / 总题数"
+      },
+      "concluded": {
+        "numerator": 0,
+        "denominator": 0,
+        "rate": null,
+        "formula": "证据命中题数 / CONCLUDED 题数"
+      }
+    },
+    "evidenceValidity": {
+      "numeratorValid": 0,
+      "denominatorSubmitted": 0,
+      "rejected": 0,
+      "rate": null,
+      "formula": "Σ report.evidenceSummary.valid / Σ report.evidenceSummary.submitted（CONCLUDED 报告）",
+      "perQuestion": []
+    },
+    "averages": {
+      "executedDenominator": 1,
+      "allExecuted": {
+        "stepCount": {
+          "sum": 7,
+          "count": 1,
+          "avg": 7.0
+        },
+        "llmRounds": {
+          "sum": 3,
+          "count": 1,
+          "avg": 3.0
+        },
+        "toolCallCount": {
+          "sum": 2,
+          "count": 1,
+          "avg": 2.0
+        },
+        "durationMs": {
+          "sum": 120825,
+          "count": 1,
+          "avg": 120825.0
+        },
+        "clientElapsedMs": {
+          "sum": 123870,
+          "count": 1,
+          "avg": 123870.0
+        }
+      },
+      "concluded": {
+        "stepCount": {
+          "sum": 0,
+          "count": 0,
+          "avg": null
+        },
+        "llmRounds": {
+          "sum": 0,
+          "count": 0,
+          "avg": null
+        },
+        "toolCallCount": {
+          "sum": 0,
+          "count": 0,
+          "avg": null
+        },
+        "durationMs": {
+          "sum": 0,
+          "count": 0,
+          "avg": null
+        }
+      }
+    },
+    "comprehensivePass": {
+      "numerator": 0,
+      "denominator": 1,
+      "rate": 0.0,
+      "formula": "（收敛 ∧ 证据命中 ∧ 全对）题数 / 总题数"
+    },
+    "failureCategories": {
+      "预算耗尽": 1
+    }
+  }
+}
