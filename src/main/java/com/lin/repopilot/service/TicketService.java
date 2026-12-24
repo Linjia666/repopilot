@@ -70,13 +70,15 @@ public class TicketService {
     private final TransactionTemplate transactionTemplate;
     private final RepositoryMutationLock repoLock;
     private final TicketMutationLock ticketLock;
+    private final BusinessModuleService businessModuleService;
     private final Object ticketNoLock = new Object();
 
     public TicketService(BugTicketMapper ticketMapper, RepositoryMapper repositoryMapper,
                          SnapshotMapper snapshotMapper, TicketInvestigationMapper investigationMapper,
                          TicketCommentMapper commentMapper, TicketTextProcessor textProcessor,
                          TicketAuditService auditService, PlatformTransactionManager transactionManager,
-                         RepositoryMutationLock repoLock, TicketMutationLock ticketLock) {
+                         RepositoryMutationLock repoLock, TicketMutationLock ticketLock,
+                         BusinessModuleService businessModuleService) {
         this.ticketMapper = ticketMapper;
         this.repositoryMapper = repositoryMapper;
         this.snapshotMapper = snapshotMapper;
@@ -87,6 +89,7 @@ public class TicketService {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.repoLock = repoLock;
         this.ticketLock = ticketLock;
+        this.businessModuleService = businessModuleService;
     }
 
     public TicketDetailView createTicket(CreateTicketRequest request) {
@@ -152,6 +155,11 @@ public class TicketService {
                     }
                     Long repositoryId = request.repositoryId() == null ? existing.getRepositoryId()
                             : request.repositoryId();
+                    if (!repositoryId.equals(existing.getRepositoryId())
+                            && businessModuleService.hasLinkedModules(id)) {
+                        throw new BizException(ErrorCode.INVALID_PARAMETER,
+                                "工单已关联业务模块，不能更改所属仓库；请先解除业务模块关联");
+                    }
                     ResolvedFields fields = resolveFields(repositoryId, request.snapshotId(), request.commitSha(),
                             request.title(), request.description(), request.priority(), request.bugType(),
                             request.stackLog(), request.traceId(), request.environment(), request.assignee());
@@ -200,7 +208,8 @@ public class TicketService {
                 ticket.getResolutionCode(), ticket.getResolutionSummary(), ticket.getResolvedAt(),
                 ticket.getRejectedReason(), ticket.getLockVersion(),
                 ticket.getCreatedAt(), ticket.getUpdatedAt(),
-                investigations, investigations.isEmpty() ? null : investigations.get(0), comments);
+                investigations, investigations.isEmpty() ? null : investigations.get(0), comments,
+                businessModuleService.listModulesForTicket(id));
     }
 
     public PageView<TicketSummaryView> listTickets(String status, String priority, String bugType,

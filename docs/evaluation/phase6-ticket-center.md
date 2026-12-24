@@ -1,24 +1,26 @@
 # 第 6 期（缺陷工单中心）实机验收、双轴评审与未实测清单
 
-日期：2026-12-24
-基线：`21bf7d0`（第 0–5 期已收尾，190 个测试）；本期完成后 HEAD 仍为 `21bf7d0`，未做任何 git 写操作。
+日期：2026-12-24  
+基线：`21bf7d0`（第 0–5 期已收尾，190 个测试）；本期完成后 HEAD 仍为 `21bf7d0`，未做任何 git 写操作。  
 范围：`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表、工单 CRUD 与筛选、状态机 `OPEN → INVESTIGATING → WAITING_REVIEW → FIXING`（含重试、退回、驳回、逻辑删除）、复用既有调查服务、轻量对账任务、人工根因确认、前端工单列表与详情、电商支付夹具真实 `glm-4-flash` 调查。
 
 > 密钥说明：`MYSQL_ROOT_PASSWORD`、`BIGMODEL_API_KEY` 仅通过进程环境注入，本文与所有日志均不记录其值；工单文本中的合成假密钥 `api_key=ABCDEF1234567890` 仅用于验证脱敏，入库为 `api_key=AB***90`。
+
+
 
 ---
 
 ## 1. 实机环境与夹具
 
-| 项 | 值 |
-|---|---|
-| 后端 | `java -jar target/repopilot-0.0.1-SNAPSHOT.jar`，端口 8083 |
-| 前端 | Vite dev server，端口 5174（`/api` 代理到 8083） |
-| 浏览器 | Chrome headless，调试端口 9223，截图脚本 `target/scratch/cdp-shot2.mjs` |
-| 夹具仓库 | 本地独立 git 仓库 `fixture/mall-pay`（`target/scratch/phase6-payment-demo`，初始提交 `560cb84eb0c9367d9098e9f04d3a5ac3a2d9f51f`，不提交项目仓库） |
-| 夹具代码 | `PayNotifyController.notify(notifyId, orderId, amount)`（第 16–17 行）→ `PayCallbackService.handle`（第 15–19 行，注释 `// BUG: duplicate notifyId...`，未做幂等校验）→ `PayAccountService.credit` |
-| 数据库记录 | `repository` id=13（`fixture/mall-pay`）、`repository_snapshot` id=11（工作区 `workspace/snapshots/93f4677d-bc9e-457b-bab2-85ee6606f93a`）、`index_job` id=12 `SUCCESS` |
-| 索引结果 | `totalFiles=5, parsed=3, skipped=2, symbolCount=12, callEdgeCount=3, resolved=2, unresolved=1, durationMs=1364` |
+| 项     | 值                                                                                                                                                                                |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 后端    | `java -jar target/repopilot-0.0.1-SNAPSHOT.jar`，端口 8083                                                                                                                          |
+| 前端    | Vite dev server，端口 5174（`/api` 代理到 8083）                                                                                                                                         |
+| 浏览器   | Chrome headless，调试端口 9223，截图脚本 `target/scratch/cdp-shot2.mjs`                                                                                                                    |
+| 夹具仓库  | 本地独立 git 仓库 `fixture/mall-pay`（`target/scratch/phase6-payment-demo`，初始提交 `560cb84eb0c9367d9098e9f04d3a5ac3a2d9f51f`，不提交项目仓库）                                                     |
+| 夹具代码  | `PayNotifyController.notify(notifyId, orderId, amount)`（第 16–17 行）→ `PayCallbackService.handle`（第 15–19 行，注释 `// BUG: duplicate notifyId...`，未做幂等校验）→ `PayAccountService.credit` |
+| 数据库记录 | `repository` id=13（`fixture/mall-pay`）、`repository_snapshot` id=11（工作区 `workspace/snapshots/93f4677d-bc9e-457b-bab2-85ee6606f93a`）、`index_job` id=12 `SUCCESS`                   |
+| 索引结果  | `totalFiles=5, parsed=3, skipped=2, symbolCount=12, callEdgeCount=3, resolved=2, unresolved=1, durationMs=1364`                                                                  |
 
 夹具数据由临时脚本 `target/scratch/Phase6FixtureInsert.java`（`target/scratch` 下运行，`mysql-connector-j-9.4.0.jar` 位于同目录）写入；因 GitHub API 无法访问本地仓库，未走真实克隆流程（见 §6 未实测清单）。
 
@@ -77,15 +79,15 @@
 
 ### 2.6 负向路径实测
 
-| 请求 | 响应（`code` / `message`） | 原始文件 |
-|---|---|---|
-| `OPEN` 工单直接 `confirm-root-cause` | `INVALID_STATE_TRANSITION`「工单当前状态 OPEN 不允许执行动作 CONFIRM_ROOT_CAUSE（非法状态迁移）」 | `p6-neg-confirm-open.json` |
-| 无快照工单启动调查 | `TICKET_NOT_READY`「工单尚未关联可用快照，请先选择快照或提供匹配的 Commit」 | `p6-neg-start-nosnap.json` |
-| 存在工单时删除仓库 13 | `TICKET_EXISTS`「仓库存在 1 个未删除的缺陷工单，拒绝删除仓库」 | `p6-neg-repo-delete.json` |
-| `FIXING` 后再次 `confirm-root-cause` | `INVALID_STATE_TRANSITION`「工单当前状态 FIXING 不允许执行动作 CONFIRM_ROOT_CAUSE（非法状态迁移）」 | `p6-neg-confirm-again.json` |
-| `FIXING` 后 `reject` | `INVALID_STATE_TRANSITION`「工单当前状态 FIXING 不允许执行动作 REJECT（非法状态迁移）」 | `p6-neg-reject-fixing.json` |
-| 逻辑删除后 `GET /api/tickets/2` | `TICKET_NOT_FOUND`「工单不存在」（HTTP 404） | `p6-t2-get-deleted.json` |
-| 列表筛选 `status=OPEN&priority=P1&bugType=DATA&keyword=支付`（工单 2 删除前） | `200`，`total=1`，仅工单 1 | 实机响应已核对 |
+| 请求                                                               | 响应（`code` / `message`）                                                       | 原始文件                        |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------- |
+| `OPEN` 工单直接 `confirm-root-cause`                                 | `INVALID_STATE_TRANSITION`「工单当前状态 OPEN 不允许执行动作 CONFIRM_ROOT_CAUSE（非法状态迁移）」   | `p6-neg-confirm-open.json`  |
+| 无快照工单启动调查                                                        | `TICKET_NOT_READY`「工单尚未关联可用快照，请先选择快照或提供匹配的 Commit」                           | `p6-neg-start-nosnap.json`  |
+| 存在工单时删除仓库 13                                                     | `TICKET_EXISTS`「仓库存在 1 个未删除的缺陷工单，拒绝删除仓库」                                     | `p6-neg-repo-delete.json`   |
+| `FIXING` 后再次 `confirm-root-cause`                                | `INVALID_STATE_TRANSITION`「工单当前状态 FIXING 不允许执行动作 CONFIRM_ROOT_CAUSE（非法状态迁移）」 | `p6-neg-confirm-again.json` |
+| `FIXING` 后 `reject`                                              | `INVALID_STATE_TRANSITION`「工单当前状态 FIXING 不允许执行动作 REJECT（非法状态迁移）」             | `p6-neg-reject-fixing.json` |
+| 逻辑删除后 `GET /api/tickets/2`                                       | `TICKET_NOT_FOUND`「工单不存在」（HTTP 404）                                          | `p6-t2-get-deleted.json`    |
+| 列表筛选 `status=OPEN&priority=P1&bugType=DATA&keyword=支付`（工单 2 删除前） | `200`，`total=1`，仅工单 1                                                        | 实机响应已核对                     |
 
 > 说明：上述实机走查执行于 code-review 修复之前。修复后的仓库删除保护改为统计**全部**工单（含逻辑删除），对应错误消息变为「仓库存在 N 个缺陷工单（其中已逻辑删除 M 个）…」，由 `RepositoryServiceTicketGuardTest` 覆盖；`PUT` 新增可选 `lockVersion` 期望版本，由 `TicketServiceTest` 覆盖。
 
@@ -115,7 +117,7 @@
 [INFO] Total time:  45.993 s
 ```
 
-  日志：`target/scratch/mvn-test-phase6.log`。较第 5 期 190 增加 66 个：`TicketStateMachineTest` 5、`TicketTextProcessorTest` 8、`TicketServiceTest` 17、`TicketWorkflowServiceTest` 18、`TicketReconcileJobTest` 5、`RepositoryServiceTicketGuardTest` 3、`TicketControllerTest` 10。
+日志：`target/scratch/mvn-test-phase6.log`。较第 5 期 190 增加 66 个：`TicketStateMachineTest` 5、`TicketTextProcessorTest` 8、`TicketServiceTest` 17、`TicketWorkflowServiceTest` 18、`TicketReconcileJobTest` 5、`RepositoryServiceTicketGuardTest` 3、`TicketControllerTest` 10。
 
 - 前端构建：`cd frontend && npm run build`（`vue-tsc --noEmit && vite build`）
 
@@ -128,17 +130,17 @@ dist/assets/index-DQSm3fW3.js   1,172.35 kB │ gzip: 378.57 kB
 ✓ built in 19.21s
 ```
 
-  日志：`target/scratch/frontend-build-phase6.log`（chunk >500kB 为既有 Element Plus 全量引入提示）。
+日志：`target/scratch/frontend-build-phase6.log`（chunk >500kB 为既有 Element Plus 全量引入提示）。
 
 ---
 
 ## 4. 截图（真实页面）
 
-| 文件 | 内容 |
-|---|---|
-| `docs/screenshots/21-ticket-list.png` | 缺陷工单列表：`BUG-20261224-0001` 支付回调重复通知、`P1`、`WAITING_REVIEW`、`fixture/mall-pay`、`trace-7f3a9c`、筛选栏与新建入口 |
-| `docs/screenshots/22-ticket-detail-waiting-review.png` | `WAITING_REVIEW` 详情：关联任务 #49 `CONCLUDED`、`确认根因并进入修复 / 退回重新调查 / 驳回` 按钮、本地操作者提示、评论与审计 |
-| `docs/screenshots/23-ticket-detail-fixing.png` | `confirm-root-cause` 后 `FIXING`：根因确认评论、`CONFIRM_ROOT_CAUSE` 审计与 `WAITING_REVIEW→FIXING` 记录、操作者 `taylor` |
+| 文件                                                     | 内容                                                                                                      |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `docs/screenshots/21-ticket-list.png`                  | 缺陷工单列表：`BUG-20261224-0001` 支付回调重复通知、`P1`、`WAITING_REVIEW`、`fixture/mall-pay`、`trace-7f3a9c`、筛选栏与新建入口    |
+| `docs/screenshots/22-ticket-detail-waiting-review.png` | `WAITING_REVIEW` 详情：关联任务 #49 `CONCLUDED`、`确认根因并进入修复 / 退回重新调查 / 驳回` 按钮、本地操作者提示、评论与审计                     |
+| `docs/screenshots/23-ticket-detail-fixing.png`         | `confirm-root-cause` 后 `FIXING`：根因确认评论、`CONFIRM_ROOT_CAUSE` 审计与 `WAITING_REVIEW→FIXING` 记录、操作者 `taylor` |
 
 CDP 页面校验：列表行与详情 tag 分别为 `WAITING_REVIEW` / `FIXING`，数据来自上述真实 `glm-4-flash` 调查任务 49，非合成数据。
 
@@ -182,6 +184,7 @@ CDP 页面校验：列表行与详情 tag 分别为 `WAITING_REVIEW` / `FIXING`�
 ## 6. code-review 双轴（Standards + Spec）结论与修复情况
 
 评审方式：以 `21bf7d0` 为基线，按 `code-review` 技能从 Standards（代码质量/安全/一致性）与 Spec（第 6 期清单）两轴只读评审。结论：**HARD 项全部处理，MEDIUM 合理项已修复或明确文档化，LOW/判断项逐条说明**。
+
 
 ### 6.1 Standards 轴
 

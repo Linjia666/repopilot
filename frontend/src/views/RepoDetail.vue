@@ -39,6 +39,7 @@
 
     <div class="toolbar">
       <el-button type="primary" :loading="syncing" @click="handleSync">同步最新提交</el-button>
+      <el-button type="primary" plain @click="goModules">业务模块</el-button>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
 
@@ -272,6 +273,10 @@ function goIndex(snapshotId: number) {
 
 function goInvestigation(snapshotId: number) {
   router.push(`/snapshots/${snapshotId}/investigations`)
+}
+
+function goModules() {
+  router.push(`/repositories/${repoId}/modules`)
 }
 
 onMounted(load)

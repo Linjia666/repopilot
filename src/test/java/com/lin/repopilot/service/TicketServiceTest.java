@@ -61,6 +61,7 @@ class TicketServiceTest {
     private TicketInvestigationMapper investigationMapper;
     private TicketCommentMapper commentMapper;
     private TicketAuditService auditService;
+    private BusinessModuleService businessModuleService;
     private TicketService service;
 
     @BeforeEach
@@ -71,13 +72,14 @@ class TicketServiceTest {
         investigationMapper = mock(TicketInvestigationMapper.class);
         commentMapper = mock(TicketCommentMapper.class);
         auditService = mock(TicketAuditService.class);
+        businessModuleService = mock(BusinessModuleService.class);
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
         when(txManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
         AppProperties properties = new AppProperties();
         TicketTextProcessor textProcessor = new TicketTextProcessor(new SecretScanner(properties), properties);
         service = new TicketService(ticketMapper, repositoryMapper, snapshotMapper, investigationMapper,
                 commentMapper, textProcessor, auditService, txManager,
-                new RepositoryMutationLock(), new TicketMutationLock());
+                new RepositoryMutationLock(), new TicketMutationLock(), businessModuleService);
         when(repositoryMapper.findById(REPO_ID)).thenReturn(repository());
         when(snapshotMapper.findById(SNAPSHOT_ID)).thenReturn(snapshot(SNAPSHOT_ID, REPO_ID, COMMIT));
         when(investigationMapper.findViewsByTicketId(anyLong())).thenReturn(List.of());
@@ -229,6 +231,18 @@ class TicketServiceTest {
         BizException conflict = assertThrows(BizException.class,
                 () -> service.updateTicket(1L, baseUpdate().withOperator("alice").build()));
         assertEquals(ErrorCode.TICKET_CONFLICT, conflict.errorCode());
+    }
+
+    @Test
+    void updateTicketRejectsRepositoryChangeWhenBusinessModulesLinked() {
+        when(ticketMapper.findById(1L)).thenReturn(openTicket(1L, 2));
+        when(businessModuleService.hasLinkedModules(1L)).thenReturn(true);
+
+        BizException e = assertThrows(BizException.class,
+                () -> service.updateTicket(1L, baseUpdate().withRepositoryId(99L).withOperator("alice").build()));
+        assertEquals(ErrorCode.INVALID_PARAMETER, e.errorCode());
+        assertTrue(e.getMessage().contains("业务模块"));
+        verify(ticketMapper, never()).updateOpen(any(), anyInt());
     }
 
     @Test
@@ -551,6 +565,11 @@ class TicketServiceTest {
 
         UpdateBuilder withOperator(String value) {
             this.operator = value;
+            return this;
+        }
+
+        UpdateBuilder withRepositoryId(Long value) {
+            this.repositoryId = value;
             return this;
         }
 

@@ -6,6 +6,8 @@ import SymbolSearch from '../views/SymbolSearch.vue'
 import Investigation from '../views/Investigation.vue'
 import TicketList from '../views/TicketList.vue'
 import TicketDetail from '../views/TicketDetail.vue'
+import BusinessModuleList from '../views/BusinessModuleList.vue'
+import BusinessModuleDetail from '../views/BusinessModuleDetail.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,7 +18,9 @@ const router = createRouter({
     { path: '/snapshots/:id/index', name: 'snapshot-index', component: SymbolSearch },
     { path: '/snapshots/:id/investigations', name: 'snapshot-investigations', component: Investigation },
     { path: '/tickets', name: 'ticket-list', component: TicketList },
-    { path: '/tickets/:id', name: 'ticket-detail', component: TicketDetail }
+    { path: '/tickets/:id', name: 'ticket-detail', component: TicketDetail },
+    { path: '/repositories/:id/modules', name: 'business-module-list', component: BusinessModuleList },
+    { path: '/modules/:id', name: 'business-module-detail', component: BusinessModuleDetail }
   ]
 })
 

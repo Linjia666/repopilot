@@ -509,6 +509,7 @@ export interface TicketDetailView {
   investigations: TicketInvestigationView[]
   latestInvestigation: TicketInvestigationView | null
   comments: TicketCommentView[]
+  businessModules: TicketBusinessModuleView[]
 }
 
 export interface TicketPayload {
@@ -526,4 +527,180 @@ export interface TicketPayload {
   assignee: string
   operator?: string
   lockVersion?: number
+}
+
+export type BusinessAssetType = 'API' | 'DATA_TABLE' | 'PROCESS' | 'DOC_LINK'
+
+export type CodeRefValidationStatus = 'FOUND' | 'NOT_FOUND' | 'NO_INDEX' | 'NO_SNAPSHOT'
+
+export interface BusinessAssetView {
+  id: number
+  moduleId: number
+  assetType: BusinessAssetType
+  name: string
+  identifier: string | null
+  detail: string | null
+  url: string | null
+  createdBy: string
+  updatedBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BusinessCodeRefView {
+  id: number
+  moduleId: number
+  filePath: string
+  qualifiedName: string
+  validationStatus: CodeRefValidationStatus
+  validatedSnapshotId: number | null
+  validatedIndexJobId: number | null
+  validatedAt: string | null
+  stale: boolean
+  createdBy: string
+  updatedBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BusinessModuleSummaryView {
+  id: number
+  repositoryId: number
+  repositoryFullName: string | null
+  name: string
+  summary: string | null
+  owner: string | null
+  lockVersion: number
+  assetCount: number
+  codeRefCount: number
+  foundCount: number
+  notFoundCount: number
+  noIndexCount: number
+  noSnapshotCount: number
+  linkedTicketCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LinkedTicketView {
+  ticketId: number
+  ticketNo: string
+  title: string
+  status: TicketStatus
+  priority: TicketPriority
+  bugType: TicketBugType
+  repositoryId: number
+  deletedAt: string | null
+  linkedBy: string
+  linkedAt: string
+}
+
+export interface BusinessModuleDetailView {
+  id: number
+  repositoryId: number
+  repositoryFullName: string | null
+  name: string
+  summary: string | null
+  description: string | null
+  owner: string | null
+  lockVersion: number
+  currentSnapshotId: number | null
+  currentSnapshotCommitSha: string | null
+  currentIndexJobId: number | null
+  assetCount: number
+  codeRefCount: number
+  foundCount: number
+  notFoundCount: number
+  noIndexCount: number
+  noSnapshotCount: number
+  linkedTicketCount: number
+  assets: BusinessAssetView[]
+  codeRefs: BusinessCodeRefView[]
+  linkedTickets: LinkedTicketView[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TicketBusinessModuleView {
+  moduleId: number
+  moduleName: string
+  summary: string | null
+  owner: string | null
+  repositoryId: number
+  assetCount: number
+  codeRefCount: number
+  foundCount: number
+  notFoundCount: number
+  noIndexCount: number
+  noSnapshotCount: number
+  linkedBy: string
+  linkedAt: string
+}
+
+export interface BusinessModulePayload {
+  name: string
+  summary: string
+  description: string
+  owner: string
+  operator: string
+  lockVersion?: number
+}
+
+export interface BusinessAssetPayload {
+  assetType: BusinessAssetType
+  name: string
+  identifier: string
+  detail: string
+  url: string
+  operator: string
+}
+
+export interface BusinessCodeRefPayload {
+  filePath: string
+  qualifiedName: string
+  operator: string
+}
+
+export interface BusinessModuleImportPayload {
+  operator: string
+  modules: {
+    name: string
+    summary?: string
+    description?: string
+    owner?: string
+    assets?: {
+      assetType: BusinessAssetType
+      name: string
+      identifier?: string
+      detail?: string
+      url?: string
+    }[]
+    codeRefs?: { filePath: string; qualifiedName: string }[]
+  }[]
+}
+
+export interface ImportCounts {
+  created: number
+  updated: number
+  unchanged: number
+}
+
+export interface ImportItemResultView {
+  index: number
+  name: string
+  status: 'CREATED' | 'UPDATED' | 'UNCHANGED' | 'FAILED'
+  moduleId: number | null
+  assets: ImportCounts
+  codeRefs: ImportCounts
+  errors: string[]
+}
+
+export interface BusinessModuleImportReportView {
+  repositoryId: number
+  total: number
+  created: number
+  updated: number
+  unchanged: number
+  failed: number
+  items: ImportItemResultView[]
 }

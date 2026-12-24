@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。
 
 ## 技术栈
 
@@ -30,7 +30,7 @@ RepoPilot/
 ├─ src/main/java/com/lin/repopilot/
 │  ├─ common/                     ApiResponse、ErrorCode、BizException、全局异常处理
 │  ├─ config/                     AppProperties、克隆/索引/调查线程池、ProxyConfig
-│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch / tickets 接口
+│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch / tickets / business-modules / ticket-modules 接口
 │  ├─ service/                    UrlValidator、GitHubApiClient、RepositoryService、
 │  │                              CloneWorker、WorkspaceManager、GitTreeInspector、
 │  │                              FileTreeService、SensitiveRules、Languages、TextLines、
@@ -44,18 +44,22 @@ RepoPilot/
 │  │                              SandboxCommandBuilder、SandboxResultClassifier、PatchValidationService、
 │  │                              SandboxRunRequest、SandboxRunResult、
 │  │                              TicketStateMachine、TicketTextProcessor、TicketAuditService、
-│  │                              TicketService、TicketWorkflowService、TicketReconcileJob
-│  ├─ mapper/                     MyBatis 注解 Mapper
+│  │                              TicketService、TicketWorkflowService、TicketReconcileJob、
+│  │                              BusinessContextSupport、BusinessModuleService、BusinessModuleImportService、
+│  │                              TicketModuleLinkService
+│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule）
 │  └─ model/                      entity / dto
 ├─ docker/sandbox/Dockerfile      沙箱镜像派生文件（maven:3.9-eclipse-temurin-17 + git，USER 1000:1000）
-├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller）
+├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller、业务模块服务/导入/工单关联审计/Controller）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
-│     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation / TicketList / TicketDetail
+│     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation / TicketList / TicketDetail / BusinessModuleList / BusinessModuleDetail
 │     ├─ components/              SourceViewer（纯文本源码查看器）
-│     └─ api/                     http / repositories / investigations / tickets / types
+│     ├─ utils/                   ticket.ts / business.ts（枚举标签与校验状态文案）
+│     └─ api/                     http / repositories / investigations / tickets / businessModules / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）与第 6 期（21-23）截图
+├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md）
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）与第 7 期（24-28）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -521,6 +525,90 @@ npm run dev
 
 完整原始结果、数据库直查输出与未实测清单见 [`docs/evaluation/phase6-ticket-center.md`](docs/evaluation/phase6-ticket-center.md)。
 
+## 业务上下文与代码关联（第 7 期）
+
+本期实现业务侧上下文的最小人工维护与导入闭环：**只做人工维护 + 结构化解析，不做 LLM 自动映射/补全**；**只展示，不注入调查提示词、不作为证据**，不改 `TicketStateMachine` / `TicketWorkflowService` / `Investigation*`；不引入消息队列/向量库/图数据库/RBAC，不做任何 git 写操作。
+
+### 四表与模型
+
+- 新增表（全部 `CREATE TABLE IF NOT EXISTS` 追加到 `schema.sql` 末尾，**未 ALTER 任何既有表**）：
+  - `business_module`：`repository_id` 外键 `ON DELETE CASCADE`、`name VARCHAR(100)`、`summary VARCHAR(500)`、`description MEDIUMTEXT`、`owner VARCHAR(64)`、`created_by/updated_by VARCHAR(64)`、`lock_version INT DEFAULT 0`、时间戳；唯一键 `(repository_id, name)`。
+  - `business_asset`：`module_id` 外键级联；`asset_type VARCHAR(24)`（`API / DATA_TABLE / PROCESS / DOC_LINK`）、`name VARCHAR(200)`、`identifier VARCHAR(500)`、`detail VARCHAR(2000)`、`url VARCHAR(1000)`、`created_by/updated_by`、时间戳；唯一键 `(module_id, asset_type, name)`。
+  - `business_code_ref`：`module_id` 外键级联；`file_path VARCHAR(500)`、`qualified_name VARCHAR(300)`、`ref_key CHAR(64)`（`SHA-256(file_path + "\n" + qualified_name)`）、`validation_status VARCHAR(16)`、`validated_snapshot_id BIGINT NULL`、`validated_index_job_id BIGINT NULL`、`validated_at DATETIME NULL`、`created_by/updated_by`、时间戳；唯一键 `(module_id, ref_key)`。**只存文件路径 + 全限定名，不存 `code_symbol.id`**；`validated_*` 仅记录校验来源，不建外键。
+  - `ticket_business_module`：`ticket_id` 外键 `ON DELETE CASCADE`、`module_id` 外键 **`ON DELETE RESTRICT`**、`created_by`、`created_at`；唯一键 `(ticket_id, module_id)`。
+- 写操作均要求 `operator`（本地受信标识，非认证）；模块更新可带可选 `lockVersion`（缺省取当前版本），陈旧返回 `409 MODULE_CONFLICT`。同仓库同名模块/同模块同类型同名资产/同模块同 `ref_key` 冲突分别返回 `409 MODULE_EXISTS / ASSET_EXISTS / CODE_REF_EXISTS`。
+- 删除模块：统计**未逻辑删除**工单的关联（`countActiveByModuleId`），>0 返回 `409 MODULE_IN_USE`；否则先清理仅属已逻辑删除工单的历史关联行（避免 `ON DELETE RESTRICT` 永久阻断），再物理删除模块（资产与代码关联级联）。
+
+### 文本、URL 与路径校验
+
+- 模块名/摘要/描述/负责人、资产名/标识/说明/URL、路径/全限定名等全部按不可信文本处理：复用 `TicketTextProcessor`（控制字符清理 + `SecretScanner` 脱敏）后再做长度上限校验（模块名 100、摘要 500、描述 5000、负责人/操作者 64、资产名 200、标识 500、说明 2000、URL 1000、路径 500、全限定名 300）；**超长直接拒绝，不截断**。
+- `DOC_LINK` 必须为 `http/https` URL（必须有 host、拒绝 userinfo，拒绝 `javascript:` 等其它协议）；其他资产类型不得携带 `url`。
+- 代码关联路径先拒绝含控制字符的原始输入（`PATH_FORBIDDEN`），再经 `FileTreeService.normalizePath`（拒绝绝对路径/反斜杠/`:`/`..`）；全限定名清理后不得含空白。仅做字符串与索引匹配，不读取目标文件内容。
+
+### 代码关联四态与 `stale`
+
+- 校验基准 = 仓库最新快照（`SnapshotMapper.findLatestByRepositoryId`：`ORDER BY id DESC LIMIT 1`）的最新 `SUCCESS` 索引（`IndexJobMapper.findLatestSuccessBySnapshotId`）。
+- 状态严格区分：`FOUND`（`code_symbol` 中存在 `file_path + qualified_name`）、`NOT_FOUND`（有可用索引但未找到）、`NO_INDEX`（最新快照无 `SUCCESS` 索引）、`NO_SNAPSHOT`（仓库尚无快照）。
+- 新增/更新/导入/显式 `POST /api/business-modules/{id}/revalidate` 时执行校验并写入 `validated_status / validated_snapshot_id / validated_index_job_id / validated_at`；`GET` 不写库，仅按当前基准计算展示字段 `stale`（校验时基准早于当前快照/索引）。`revalidate` 重新校验模块下全部代码关联并返回更新后的详情。
+
+### 结构化导入
+
+- `POST /api/repositories/{repositoryId}/business-modules/import` 请求体：
+
+```json
+{
+  "operator": "taylor",
+  "modules": [
+    {
+      "name": "支付回调",
+      "summary": "处理支付渠道异步回调",
+      "description": "描述文本（入库前脱敏，≤5000）",
+      "owner": "payment-team",
+      "assets": [
+        {"assetType": "API", "name": "支付回调通知接口", "identifier": "POST /api/pay/notify", "detail": "..."},
+        {"assetType": "DOC_LINK", "name": "接入文档", "url": "https://example.com/docs"}
+      ],
+      "codeRefs": [
+        {"filePath": "src/main/java/.../PayCallbackService.java", "qualifiedName": "com.mall.pay.service.PayCallbackService.handle"}
+      ]
+    }
+  ]
+}
+```
+
+- 顶层 `modules` 必填 1–50、每模块 `assets ≤ 50`、`codeRefs ≤ 100`；顶层 `operator` 必填；仓库不存在 `404 MODULE_NOT_FOUND`；顶层参数非法 `400 INVALID_PARAMETER`。
+- 逐条校验并返回报告：`{repositoryId, total, created, updated, unchanged, failed, items[{index, name, status, moduleId, assets{created,updated,unchanged}, codeRefs{created,updated,unchanged}, errors[]}]}`；每个模块独立事务，失败项整体不写入且计数全 0；同载荷内模块名重复（大小写不敏感）后者 `FAILED`，资产 `(assetType,name)`/代码关联 `refKey` 重复、类型/URL/路径/长度非法同样条目标 `FAILED`；并发唯一键冲突捕获 `DuplicateKeyException` 转条目失败不返回 500；事务内复查仓库存在，并发删仓库时该条 `FAILED`。
+- 幂等与更新语义：按仓库内模块名 upsert；新建 `CREATED`；已存在时比较 `summary/description/owner`（差异则带当前 `lockVersion` 条件更新，否则 `UNCHANGED`），资产按 `(assetType,name)` 匹配（新 `created` / 相同 `unchanged` / 差异 `updated`），代码关联按 `refKey` 匹配（存在即 `unchanged`，不存在则校验后新增）；字段/资产/代码关联任一有变则 `UPDATED`，否则 `UNCHANGED`；**不删除**未列出的资产/代码关联（合并式更新）。
+
+### 工单关联业务模块
+
+- `POST /api/tickets/{id}/modules` `{moduleId, operator}` / `DELETE /api/tickets/{id}/modules/{moduleId}?operator=`：工单须存在且未逻辑删除、模块存在、二者同仓库（否则 `400 INVALID_PARAMETER`）；任意工单状态均可关联/解除，**不修改工单状态、状态机或 `lock_version`**；重复关联幂等直接返回且不重复写审计；解除未关联的模块返回 `404 MODULE_NOT_FOUND`。
+- 写入只追加 `ticket_audit`：`entity_type=BUSINESS_MODULE`、`entity_id=moduleId`、`action=MODULE_LINKED / MODULE_UNLINKED`、`from_state=to_state=当前工单状态`、`actor_type=HUMAN`、`actor=operator`、`detail_json={moduleId, moduleName, repositoryId, ticketStatus}`；与关联表写入同事务，持有 `TicketMutationLock` 后获取 `RepositoryMutationLock`。
+- `TicketDetailView` 末尾新增 `businessModules`（`TicketBusinessModuleView`：`moduleId, moduleName, summary, owner, repositoryId, assetCount, codeRefCount, foundCount, notFoundCount, noIndexCount, noSnapshotCount, linkedBy, linkedAt`）；保留旧 29 参构造器以兼容旧测试调用（返回空列表）。
+- `PUT /api/tickets/{id}` 若请求更改 `repositoryId` 且工单已关联业务模块 → `400 INVALID_PARAMETER`，提示先解除业务模块关联。
+- 业务模块接口的非法 JSON 统一返回 `400 INVALID_PARAMETER`；仅 `POST /api/repositories` 本身保持旧行为返回 `INVALID_URL`。
+
+### API 与前端
+
+- 新增错误码：`MODULE_NOT_FOUND(404)`、`MODULE_EXISTS(409)`、`MODULE_CONFLICT(409)`、`MODULE_IN_USE(409)`、`ASSET_NOT_FOUND(404)`、`ASSET_EXISTS(409)`、`CODE_REF_NOT_FOUND(404)`、`CODE_REF_EXISTS(409)`。
+- 前端路由新增 `/repositories/:id/modules`（模块列表）与 `/modules/:id`（模块详情）；仓库列表行操作与仓库详情工具栏增加「业务模块」入口；`TicketDetail.vue` 新增「业务模块（N）」区块与「关联业务模块」对话框（候选循环分页加载全部同仓库未关联模块，加载失败显示错误与重试，不伪装为空；加载成功但无候选时明确文案；明示“仅作业务上下文展示，不注入调查提示词、不作为证据”）。列表/详情均支持本地 `repopilot.operator`、关键词/分页、新建/编辑/删除、导入 JSON 对话框（粘贴载荷 → 逐条报告表，解析失败显示错误）、资产与代码关联 CRUD（校验状态标签、`stale` 提示与重新校验）。
+- 后端不可达时不渲染空表格/“暂无”占位：模块列表仅在 `!loadError || modules.length > 0` 时渲染表格，错误以 Alert + 重试呈现；关联候选加载失败同样 Alert + 重试。
+
+### 实机走查（支付夹具，2026-12-24）
+
+- 夹具仓库 13（`fixture/mall-pay`，HEAD `560cb84e…`）、快照 11、`index_job` 12 `SUCCESS`，工单 1 `BUG-20261224-0001` 为 `FIXING`、`lockVersion=3`（原审计 4 行，操作者 `taylor`）。
+- 导入「支付回调」：`200`，`created=1, failed=1`（同载荷含非法 `DOC_LINK` 的“坏模块”条目标 `FAILED`：`url 仅支持 http/https 协议`）；模块 3 落库 4 类资产（API `POST /api/pay/notify`、DATA_TABLE `pay_order`、PROCESS `支付回调处理流程`、DOC_LINK `https://example.com/docs/pay/notify`）与 3 条代码关联（`PayNotifyController.notify` `FOUND`、`PayCallbackService.handle` `FOUND`、`PayCallbackService.missingMethod` `NOT_FOUND`）；描述中的合成假密钥 `api_key=ABCDEF1234567890` 入库脱敏为 `api_key=AB***90`（响应与直查无明文）。
+- 重复导入相同载荷 → `UNCHANGED`（`created=0, updated=0, unchanged=1, failed=1`，assets/refs 均 `unchanged`）；改 `summary` 导入 → `UPDATED`（assets `updated 1, unchanged 3`）；带假密钥描述再导入 → `UPDATED`，模块 `lockVersion` 变为 2，详情无明文、有掩码。
+- 新建「支付订单」模块（`201`，id=4，`lockVersion=0`）→ 资产新增/更新/删除、代码关联新增/更新/删除、临时模块删除均成功；最终模块 4 含 1 资产与 1 条 `FOUND` 代码关联。
+- 负向实测：同名模块 `409 MODULE_EXISTS`；陈旧 `lockVersion=0` 更新 `409 MODULE_CONFLICT`；路径 `../escape.java` `400 PATH_FORBIDDEN`；`javascript:alert(1)` 文档链接 `400 INVALID_PARAMETER`；不存在模块/资产 `404 MODULE_NOT_FOUND / ASSET_NOT_FOUND`；被活跃工单关联的模块删除 `409 MODULE_IN_USE`；解除未关联模块 `404 MODULE_NOT_FOUND`。
+- 工单关联：关联模块 3 后工单仍 `FIXING / lock_version=3`，`businessModules` 含模块 3；重复关联不新增审计；解除后 `businessModules=[]` 且状态/版本不变；再次关联成功；最终工单审计 4→7 行（新增 `MODULE_LINKED`×2、`MODULE_UNLINKED`×1，`FIXING→FIXING`，`entity_type=BUSINESS_MODULE`）。
+- `POST /api/business-modules/3/revalidate` → `200`（`FOUND 2 / NOT_FOUND 1`，基准快照 11/索引 12）；模块列表 `total=2`（「支付订单」id=4、「支付回调」id=3），关键词 `支付` 亦 `total=2`。
+- 数据库直查：`business_module=2`、`business_asset=5`、`business_code_ref=4`、`ticket_business_module=1`；模块 3 `lock=2, hasPlainKey=false, hasMask=true`；代码关联 3 条 `keyLen=64, snap=11, job=12`；关联行 1 条（`ticket=1, module=3, linkedBy=taylor`）；工单 1 审计 7 行。
+- 自动化验证：全量 `./mvnw -o test` **296/296** 通过（`Tests run: 296, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 43.302 s`；较第 6 期 256 增加 40 个：`BusinessModuleServiceTest` 15、`BusinessModuleImportServiceTest` 12、`TicketModuleLinkServiceTest` 6、`BusinessModuleControllerTest` 6、`TicketServiceTest` 17→18）；前端 `npm run build` 通过（`✓ 1655 modules transformed`，`✓ built in 18.08s`，仅既有 chunk >500kB 提示）。
+- 截图：`24-business-module-list.png`（模块列表 2 行与计数）、`25-business-module-detail.png`（模块 3 详情：`lockVersion=2`、基准快照 11/索引 12、4 资产、3 代码关联 FOUND/FOUND/NOT_FOUND、关联工单 1）、`26-business-import-report.png`（导入逐条报告与非法 URL 失败原因）、`27-ticket-detail-business-modules.png`（工单详情业务模块区块、解除关联与新增审计 3 行）、`28-module-list-backend-unreachable.png`（停后端后错误 Alert + 重试，无空表格占位）。
+
+完整原始结果、双轴评审与未实测清单见 [`docs/evaluation/phase7-business-context.md`](docs/evaluation/phase7-business-context.md)。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -542,8 +630,12 @@ npm run dev
 - `ticket_investigation`（第 6 期）：工单↔调查任务关联，唯一 `(ticket_id, investigation_task_id)`；`relation_type`（`INITIAL / REINVESTIGATION`）、`created_by`、`created_at`；双外键级联
 - `ticket_audit`（第 6 期）：只追加业务审计；`entity_type/entity_id/action/from_state/to_state/actor_type/actor/detail_json/created_at(3)`；索引 `(ticket_id, created_at)`、`(entity_type, entity_id)`；Mapper 仅 INSERT/SELECT
 - `ticket_comment`（第 6 期）：`author`、`comment_type`（`COMMENT / ROOT_CAUSE_CONFIRM / REJECT_NOTE`）、`content`（脱敏清洗后）、`created_at`；`ticket_id` 外键级联
+- `business_module`（第 7 期）：`repository_id`（外键级联）、`name`（100）、`summary`（500）、`description`（MEDIUMTEXT）、`owner`（64）、`created_by/updated_by`、`lock_version`（默认 0）、`created_at/updated_at`；唯一 `(repository_id, name)`；索引 `(repository_id, updated_at)`
+- `business_asset`（第 7 期）：`module_id`（外键级联）、`asset_type`（`API / DATA_TABLE / PROCESS / DOC_LINK`）、`name`（200）、`identifier`（500）、`detail`（2000）、`url`（1000）、`created_by/updated_by`、时间戳；唯一 `(module_id, asset_type, name)`；索引 `(module_id, id)`
+- `business_code_ref`（第 7 期）：`module_id`（外键级联）、`file_path`（500）、`qualified_name`（300）、`ref_key CHAR(64)`（SHA-256(path+"\n"+FQN)）、`validation_status`（`FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT`）、`validated_snapshot_id`、`validated_index_job_id`（均无外键）、`validated_at`、`created_by/updated_by`、时间戳；唯一 `(module_id, ref_key)`；索引 `(module_id, id)`、`(validation_status)`；不存 `code_symbol.id`
+- `ticket_business_module`（第 7 期）：`ticket_id`（外键级联）、`module_id`（外键 `ON DELETE RESTRICT`）、`created_by`、`created_at`；唯一 `(ticket_id, module_id)`；索引 `(module_id, id)`
 
-除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在未删除工单时禁止删除仓库）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
+除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
 
 ## API 契约
 
@@ -590,6 +682,19 @@ npm run dev
 | `POST /api/tickets/{id}/reject` `{"operator":"...","reason":"..."}` | 驳回：`OPEN/INVESTIGATING/WAITING_REVIEW → REJECTED`，记录 `rejected_reason`、`REJECT_NOTE` 评论与审计 |
 | `GET /api/tickets/{id}/comments` / `POST /api/tickets/{id}/comments` `{"author":"...","content":"..."}` | 评论列表（时间正序）/ 新增评论（`201`，1–2000 字符，入库前脱敏，写 `COMMENT_ADDED` 审计） |
 | `GET /api/tickets/{id}/audits?limit=200` | 审计日志（倒序，`limit` 1–200），只追加只读 |
+| `POST /api/repositories/{repositoryId}/business-modules` | 新建业务模块，`201 BusinessModuleDetailView`；必填 `name`（≤100）、`operator`；`summary/description/owner` 可选；同仓重名 `409 MODULE_EXISTS`；仓库不存在 `404 NOT_FOUND` |
+| `GET /api/repositories/{repositoryId}/business-modules?keyword=&page=1&size=20` | 模块分页（`keyword` 匹配名称/摘要/负责人；`page>=1`、`size` 1–100），返回计数（资产/代码关联/四态/关联工单） |
+| `POST /api/repositories/{repositoryId}/business-modules/import` | 结构化导入（`modules` 1–50），`200 BusinessModuleImportReportView`；逐条 `CREATED/UPDATED/UNCHANGED/FAILED` 与错误列表；顶层校验 `400 INVALID_PARAMETER`，仓库不存在 `404`（详见上节） |
+| `GET /api/business-modules/{id}` | 模块详情：基本信息、当前基准快照/索引、计数、资产列表、代码关联列表（含 `stale`）、关联工单列表；不存在 `404 MODULE_NOT_FOUND`（工单列表含已逻辑删除工单并带 `deletedAt`） |
+| `PUT /api/business-modules/{id}` `{name,summary,description,owner,operator,lockVersion?}` | 编辑模块（`operator` 必填，可选期望 `lockVersion`）；陈旧版本 `409 MODULE_CONFLICT`；重名 `409 MODULE_EXISTS` |
+| `DELETE /api/business-modules/{id}?operator=` | 删除模块（`operator` 必填）；存在未逻辑删除工单关联 `409 MODULE_IN_USE`；否则清理仅属已逻辑删除工单的历史关联并物理删除（资产/代码关联级联） |
+| `POST /api/business-modules/{id}/revalidate` | 按当前基准快照/SUCCESS 索引重新校验模块全部代码关联并返回详情；不存在 `404 MODULE_NOT_FOUND` |
+| `POST /api/business-modules/{id}/assets` | 新增资产，`201 BusinessAssetView`；`assetType` 白名单、`name` 必填、`operator` 必填；`DOC_LINK` 必须 `http/https` URL，其他类型禁止 `url`；重复 `409 ASSET_EXISTS` |
+| `PUT /api/business-modules/{id}/assets/{assetId}` / `DELETE .../{assetId}?operator=` | 编辑/删除资产；不存在 `404 ASSET_NOT_FOUND` |
+| `POST /api/business-modules/{id}/code-refs` | 新增代码关联，`201 BusinessCodeRefView`（含 `validationStatus/validated*/stale`）；`filePath + qualifiedName + operator` 必填；路径非法 `400 PATH_FORBIDDEN`；重复 `409 CODE_REF_EXISTS` |
+| `PUT /api/business-modules/{id}/code-refs/{refId}` / `DELETE .../{refId}?operator=` | 编辑（重新校验并落 `validated_*`）/删除代码关联；不存在 `404 CODE_REF_NOT_FOUND` |
+| `POST /api/tickets/{id}/modules` `{moduleId, operator}` | 关联业务模块，`200 TicketDetailView`（含 `businessModules`）；工单不存在/已删 `404 TICKET_NOT_FOUND`，模块不存在/跨仓库 `404 MODULE_NOT_FOUND / 400 INVALID_PARAMETER`；重复关联幂等不重复写审计；不改工单状态与 `lock_version` |
+| `DELETE /api/tickets/{id}/modules/{moduleId}?operator=` | 解除关联，`200 TicketDetailView`；未关联 `404 MODULE_NOT_FOUND`；写 `MODULE_UNLINKED` 审计（`from=to=当前状态`）；不改状态与 `lock_version` |
 
 错误码：
 
@@ -627,6 +732,14 @@ npm run dev
 | `INVALID_STATE_TRANSITION` | 409 | 状态机不允许的动作/状态组合、非 `OPEN` 编辑或删除、存在关联调查记录时删除工单 |
 | `TICKET_CONFLICT` | 409 | 工单乐观锁冲突（`lock_version` 已被其他操作修改）或工单号生成冲突 |
 | `TICKET_NOT_READY` | 409 | 启动/退回调查时未关联可用快照，或确认根因/退回时最新关联调查任务尚未 `CONCLUDED` |
+| `MODULE_NOT_FOUND` | 404 | 业务模块不存在，或解除工单未关联的业务模块 |
+| `MODULE_EXISTS` | 409 | 同一仓库已存在同名业务模块（创建/更新/导入并发冲突） |
+| `MODULE_CONFLICT` | 409 | 业务模块乐观锁冲突（`lockVersion` 过期） |
+| `MODULE_IN_USE` | 409 | 删除业务模块时存在未逻辑删除工单的关联 |
+| `ASSET_NOT_FOUND` | 404 | 业务资产不存在（不属于该模块或已删除） |
+| `ASSET_EXISTS` | 409 | 同一模块下同 `assetType + name` 的资产已存在 |
+| `CODE_REF_NOT_FOUND` | 404 | 代码关联不存在（不属于该模块或已删除） |
+| `CODE_REF_EXISTS` | 409 | 同一模块下相同文件路径 + 全限定名（`refKey`）的代码关联已存在 |
 
 ## 安全基线实现映射
 
@@ -701,13 +814,21 @@ npm run dev
   - **日志与结果**：日志按字符数（默认 12000）**保留开头**截断，超长时前半有效、末尾失败详情可能丢失（task 30 `TEST_FAILED` 的 `log_text` 被 Spring 启动条件报告占满，未保留最终断言失败摘要，仅能确认 5 个非 Spring 测试类通过、`RepoPilotApplicationTests` 失败并导致退出码 14）；`exit_code` 为容器退出码（宿主机硬超时为 `null`）；同一 patch 版本并发 POST 复用同一活动记录；服务重启会把 `PENDING/RUNNING` 标记为 `FAILED/SANDBOX_INTERRUPTED`，遗留容器依赖 `--rm`/`docker rm -f` 清理（未经重启实机验证）。
   - **密钥扫描范围**：只扫描 Java 与配置允许清单文件（`.env.example`/`.env.sample` 与 `properties/yml/yaml/json/xml/toml/ini/cfg/conf`），不扫 `.env` 等敏感文件、README、SQL、前端代码；正则清单是启发式，可能漏报非常规写法（如拼接、编码、非标准键名）并可能误报高熵字符串；单行按 `max-line-chars` 截断后匹配；扫描在索引内存中完成，不额外落盘源内容；不对已有旧索引自动补扫（须重新索引触发）。
 - **缺陷工单中心（第 6 期）限制 / 未实测**：
-  - **范围边界**：本期只实现 `OPEN → INVESTIGATING → WAITING_REVIEW → FIXING`（含重试、退回、驳回、逻辑删除）；`FIXING` 之后的 Patch 审核/交付、验证确认、影响范围分析、业务上下文、测试质量中心与知识沉淀均未实现（后续阶段）；不提供 PR、不写工作区、不改主分支。业务上下文/知识/人工审核属于后续阶段，不能按已实现理解。
+  - **范围边界**：本期只实现 `OPEN → INVESTIGATING → WAITING_REVIEW → FIXING`（含重试、退回、驳回、逻辑删除）；`FIXING` 之后的 Patch 审核/交付、验证确认、影响范围分析、测试质量中心与知识沉淀均未实现（后续阶段）；不提供 PR、不写工作区、不改主分支。**业务上下文与代码关联已由第 7 期以人工维护 + 结构化导入的最小子集实现（见上节），仍不做 LLM 自动映射、不注入调查提示词、不作为证据，也不属于第 6 期范围。**
   - **无认证与单实例前提**：`reporter / assignee / operator / reviewer / author` 都是本地受信字符串，不是登录身份，任何人都可填任意名字；仅单实例部署，对账 Job 每 2 秒轮询一次（`repopilot.ticket.reconcile-interval-ms` 默认 2000）；多实例部署时的对账竞争未实测（依赖状态+乐观锁条件更新保证幂等，但未做多实例实机验证）；无 RBAC/多租户。
   - **未实机触发的分支（由单元测试/Mock 覆盖）**：并发确认/驳回/编辑导致的 `409 TICKET_CONFLICT`（含 `PUT` 携带陈旧 `lockVersion`）、工单号并发生成 `DuplicateKeyException` 重试与耗尽（单测：重试 1 次成功 / 3 次耗尽 → `409 TICKET_CONFLICT`）、`409 INVESTIGATION_IN_PROGRESS`（已有进行中任务重复启动）、调查任务 `FAILED/BUDGET_EXCEEDED` 后 `INVESTIGATING` 重试路径、`reinvestigate` 成功路径与新任务立即 `FAILED` 保持 `WAITING_REVIEW` 路径（实机仅验证确认根因分支）、`TICKET_NOT_READY` 的“调查未结论却确认根因”分支、创建/启动调查时索引未就绪 `409 INDEX_NOT_READY`、工单描述/堆栈超长拒绝的 API 实机、启动调查后状态更新失败时的孤儿任务补偿（`markTerminated` → `FAILED/TICKET_STATE_CONFLICT`）、对账游标翻页跨 200 条批次、仅剩逻辑删除工单时删除仓库被 `TICKET_EXISTS` 拒绝、非 `glm-4-flash` 模型、真实 GitHub 仓库（本期使用本地 `fixture/mall-pay` 夹具，经临时脚本直接写入 `repository`/`repository_snapshot`，未经 GitHub API 克隆流程）。
   - **文本与指纹边界**：堆栈脱敏只覆盖 `SecretScanner` 现有正则能识别的凭据形态（其余非常规密钥可能漏过，与密钥扫描同一局限）；`error_fingerprint` 只识别 Java 异常类名 + `at ...` 栈帧（去掉行号），仅含异常类名或仅含栈帧的文本也会生成指纹，完全无法识别的文本为 `NULL`，仅作后续相似提示线索，不自动合并重复工单；工单描述与堆栈入调查问题时有 800/600 字符预算截断（问题总长硬上限 2000）。
   - **并发与一致性边界**：`TicketMutationLock` / `RepositoryMutationLock` 只在单个 JVM 进程内生效，多实例部署时的交错与孤儿任务补偿竞争未实测（状态安全依赖 `status + lock_version` 条件更新与 `ticket_no` 唯一约束）；孤儿任务补偿是 best-effort（将仍为 `PENDING/INVESTIGATING` 的任务标记为 `FAILED/TICKET_STATE_CONFLICT`，若 Worker 已抢先领取则任务会先被执行再因状态非 `INVESTIGATING` 无法 `CONCLUDED`，会浪费一次模型调用，未实机压测该竞态）。
   - **存储与删除**：`bug_ticket.repository_id` 为 `ON DELETE RESTRICT`，仓库存在任意工单（含已逻辑删除的历史工单）时禁止删除仓库，避免仅剩逻辑删除工单时删除仓库触发外键 `500`；逻辑删除的工单不出现在列表/详情/评论/审计查询中（审计行仍保留在库内用于追溯）；`bug_ticket` 预留的 `resolution_code / resolution_summary / resolved_at` 本期不写入；未引入 Flyway，表结构通过 `schema.sql` 的 `CREATE TABLE IF NOT EXISTS` 在启动时补建（不 ALTER 既有表）。
   - **前端**：仅新增列表与详情两个页面；`INVESTIGATING` 期间每 2 秒轮询详情与审计（直到对账推进离开 `INVESTIGATING`），卸载/切换路由时清理定时器并阻止在途请求重启定时器；未做移动端适配、未做表单字段级即时校验；截图只覆盖列表、`WAITING_REVIEW` 详情与 `FIXING` 详情，编辑/新建对话框与实时轮询过程未截图。
+- **业务上下文与代码关联（第 7 期）限制 / 未实测**：
+  - **仅为人工维护 + 导入解析**：不做 LLM 自动映射、不自动发现代码归属、不解析导入文本中的代码结构；代码关联仅按 `filePath + qualifiedName` 与当前索引做精确字符串匹配，不验证方法重载/签名/可见性，校验结果只表示“该索引 job 中存在同名文件与限定名符号”，不代表代码语义归属正确。业务模块/资产/关联只用于展示，**不注入调查提示词、不作为证据、不改变报告校验、Patch 生成或沙箱验证**。
+  - **校验基准与 `stale`**：基准固定为仓库最新快照的最新 `SUCCESS` 索引（`ORDER BY id DESC LIMIT 1`）；旧快照或其它索引不参与校验；无快照/无可用索引分别记 `NO_SNAPSHOT / NO_INDEX`；新快照或新索引产生后不会自动重校验，需 `POST .../revalidate` 或编辑/导入触发；`revalidate` 无请求体/`operator` 参数（规格未要求，写操作未记审计）。
+  - **导入边界**：顶层 `modules` 最多 50、单模块 `assets` 最多 50 / `codeRefs` 最多 100；每模块独立事务，失败条目整体不写入；重复模块名/资产键按大小写不敏感判重；导入为合并式更新，**不删除**未列出的资产/代码关联（删除须走 API/前端）；不记录导入历史或批次号；文本超长直接 `FAILED`，不截断。
+  - **删除与关联**：删除模块依赖 `ticket_business_module.module_id ON DELETE RESTRICT`；`MODULE_IN_USE` 只统计**未逻辑删除**工单，删除前会清理仅属已逻辑删除工单的历史关联行（这些历史行不再保留，审计行仍在 `ticket_audit`）；工单逻辑删除不会自动解除其业务模块关联行，但不再阻止删除模块。
+  - **并发与一致性**：`RepositoryMutationLock` / `TicketMutationLock` 仅单 JVM 内生效，多实例并发下的 `MODULE_CONFLICT / MODULE_EXISTS / DuplicateKeyException` 路径由单元测试覆盖，未实机压测；`BusinessModuleService` 的列表/详情/重新校验/导入逐条校验存在 N+1 查询，模块/关联规模大时性能未压测。
+  - **未实机触发的分支（单测/Mock 覆盖）**：`NO_INDEX / NO_SNAPSHOT` 状态实机创建/导入、多快照导致的 `stale=true` 界面、导入条目事务中途失败回滚、导入并发删仓库、并发唯一键冲突、控制字符路径 API 请求、顶层参数超限/为空、模块处于 `OPEN/INVESTIGATING/WAITING_REVIEW/REJECTED` 时的关联与解除、`revalidate` 在无索引/无快照下的行为、>100 模块时关联选择器多页加载、旧 29 参 `TicketDetailView` 兼容构造器运行路径、多实例并发；前端新建/编辑/删除/资产/代码关联对话框与实时错误提示未截图；完整清单见 [`docs/evaluation/phase7-business-context.md`](docs/evaluation/phase7-business-context.md) §7。
+  - **前端**：新增模块列表/详情与工单详情业务模块区块；仅本地 `repopilot.operator` 标识，无认证/RBAC；未做移动端适配；`BusinessModuleDetail.vue` 707 行，前端未做 code splitting（沿用既有 chunk 告警）；删除模块仅用确认框，无回收站/恢复。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
@@ -788,8 +909,10 @@ npm run dev
 
 ```bash
 # 非 Spring 单元测试（无需数据库）
-mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest,TicketStateMachineTest,TicketTextProcessorTest,TicketServiceTest,TicketWorkflowServiceTest,TicketReconcileJobTest,RepositoryServiceTicketGuardTest,TicketControllerTest'
+mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest,TicketStateMachineTest,TicketTextProcessorTest,TicketServiceTest,TicketWorkflowServiceTest,TicketReconcileJobTest,RepositoryServiceTicketGuardTest,TicketControllerTest,BusinessModuleServiceTest,BusinessModuleImportServiceTest,TicketModuleLinkServiceTest,BusinessModuleControllerTest'
 ```
+
+2026-12-24 第 7 期（业务上下文与代码关联，含 code-review 修复后重跑）全量 `mvn test`：**296** 个测试全部通过（`Tests run: 296, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 43.302 s`，含需 MySQL 的 `RepoPilotApplicationTests`；较第 6 期 256 增加 40 个：`BusinessModuleServiceTest` 15、`BusinessModuleImportServiceTest` 12、`TicketModuleLinkServiceTest` 6、`BusinessModuleControllerTest` 6、`TicketServiceTest` 17→18；评审修复前初版全量 292/292，修复后补 4 个用例；日志 `target/scratch/mvn-test-phase7.log`）。前端 `npm run build` 通过（`vue-tsc --noEmit && vite build`，`✓ 1655 modules transformed`，`✓ built in 18.08s`，仅既有 Element Plus chunk >500kB 提示；日志 `target/scratch/frontend-build-phase7.log`）。
 
 2026-12-24 第 6 期（缺陷工单中心，含 code-review 修复）全量 `mvn test`：**256** 个测试全部通过（`Tests run: 256, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 45.993 s`，含需 MySQL 的 `RepoPilotApplicationTests`；较第 5 期 190 增加 66 个：`TicketStateMachineTest` 5、`TicketTextProcessorTest` 8、`TicketServiceTest` 17、`TicketWorkflowServiceTest` 18、`TicketReconcileJobTest` 5、`RepositoryServiceTicketGuardTest` 3、`TicketControllerTest` 10；日志 `target/scratch/mvn-test-phase6.log`）。前端 `npm run build` 通过（`vue-tsc --noEmit && vite build`，`✓ built in 19.21s`，仅既有 Element Plus chunk >500kB 提示；日志 `target/scratch/frontend-build-phase6.log`）。
 
@@ -835,6 +958,11 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `TicketReconcileJobTest`（第 6 期，5 个）：仅推进最新任务 `CONCLUDED` 的工单，跳过进行中/无关联/workflow 返回 false；单工单异常隔离继续处理；`id` 游标跨 200 条批次继续扫描不饥饿；`scheduled` 异常不抛出；空批次运行。
 - `RepositoryServiceTicketGuardTest`（第 6 期，3 个）：仓库存在未删除工单时删除被 `409 TICKET_EXISTS` 拒绝且不删仓库；仅剩逻辑删除工单时同样拒绝（避免外键 `500`）且错误消息含已逻辑删除数量；无工单且无进行中任务时正常删除。
 - `TicketControllerTest`（第 6 期，10 个，独立 MockMvc + `GlobalExceptionHandler`）：创建 `201` envelope、列表分页、详情与 `404 TICKET_NOT_FOUND`、`PUT` 与非法 JSON `400`、`DELETE` 透传 `operator`、启动调查/确认根因/退回/驳回、`409 INVALID_STATE_TRANSITION` 映射、评论 `201` 与审计查询参数。
+- `BusinessModuleServiceTest`（第 7 期，15 个，Mock Mapper/事务，真实 `BusinessContextSupport`）：创建模块（脱敏、默认 `lockVersion=0`）、重名 `MODULE_EXISTS`、`operator`/名称校验、陈旧 `lockVersion` 冲突、删除被活跃工单关联阻断（`MODULE_IN_USE`）、仅关联已逻辑删除工单时清理历史关联后允许删除、资产类型/URL/控制字符路径校验与脱敏、重复资产、代码关联四态（`NO_SNAPSHOT / NO_INDEX / FOUND / NOT_FOUND`）、路径/全限定名/重复校验、`revalidate` 刷新状态与 `stale`、详情聚合计数与 `stale`、列表分页参数校验与摘要、无关联删除成功、不存在资源、`DuplicateKeyException` 转换。
+- `BusinessModuleImportServiceTest`（第 7 期，12 个，Mock Mapper/事务）：首次导入创建、相同载荷重导 `UNCHANGED` 且无写入、差异 `UPDATED` 合并更新且不删除未列出资产/关联、失败条目隔离且计数全 0、同载荷重复模块名（大小写不敏感）后者 `FAILED`、顶层校验（空/超 50/缺 operator）、条目上限与载荷内重复、文本脱敏与超长拒绝、并发唯一键冲突转条目 `FAILED`、非法代码关联路径、事务内仓库消失条目 `FAILED` 不写入、仓库不存在/删除。
+- `TicketModuleLinkServiceTest`（第 7 期，6 个）：关联写关联行与 `MODULE_LINKED` 审计且不改状态/`lock_version`、重复关联幂等不写审计、跨仓库/缺失/已删工单与模块校验、请求校验、解除成功与未关联 `404`、并发 `DuplicateKeyException` 幂等吞掉。
+- `BusinessModuleControllerTest`（第 7 期，6 个，独立 MockMvc + `GlobalExceptionHandler`）：创建/列表、导入/详情/`revalidate`、更新/删除/资产/代码关联端点、工单关联/解除、子资源非法 JSON → `INVALID_PARAMETER`、业务错误映射 `404/409`。
+- `TicketServiceTest` 第 7 期新增 1 个：已关联业务模块时修改 `repositoryId` 返回 `400 INVALID_PARAMETER`。
 
 `RepoPilotApplicationTests` 需要可用的 MySQL 与 `MYSQL_ROOT_PASSWORD`，不属于上述无需数据库的测试集合。
 
@@ -846,6 +974,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 第 4 期：`17-investigation-patch.png`（task 30 修复建议卡片：v2 READY、v1/v2 历史版本、统一 diff 增删着色、逐条校验结果表、展开第一条编辑的 `originalSnippet`/`replacementSnippet` 纯文本）
 - 第 5 期：`18-investigation-sandbox.png`（task 30 Patch v2 卡片「沙箱验证」区块真实结果：`TEST_FAILED`、验证版本 v2、耗时 125.79s、退出码 14、镜像 `repopilot-sandbox-maven:17`、折叠日志；2026-12-24 重拍，替换首测 503 拒绝画面）、`19-repo-secret-scan.png`（夹具仓库密钥扫描结果弹窗：扫描统计 + 命中表路径/行号/类型/脱敏片段）、`20-repo-secret-scan-table.png`（夹具仓库详情页快照表「密钥扫描」列 `命中 8` + 「查看」，表格横向滚动后可见）
 - 第 6 期：`21-ticket-list.png`（缺陷工单列表：`BUG-20261224-0001` 支付回调重复通知、`P1`、`WAITING_REVIEW`、`fixture/mall-pay`、`trace-7f3a9c`、筛选栏与新建入口）、`22-ticket-detail-waiting-review.png`（支付工单详情 `WAITING_REVIEW`：关联调查任务 #49 `CONCLUDED`、`确认根因并进入修复 / 退回重新调查 / 驳回` 按钮、操作者本地标识提示、评论/审计区域）、`23-ticket-detail-fixing.png`（`confirm-root-cause` 后的 `FIXING` 状态：根因确认评论、`CONFIRM_ROOT_CAUSE` 审计与 `WAITING_REVIEW→FIXING` 记录；均为 2026-12-24 真实 `glm-4-flash` 调查结果，非合成数据）
+- 第 7 期：`24-business-module-list.png`（业务模块列表：支付订单 id=4、支付回调 id=3 与资产/代码关联/四态/关联工单计数）、`25-business-module-detail.png`（模块 3 详情：`lockVersion=2`、当前基准快照 11/索引 12、4 个资产、3 条代码关联 FOUND/FOUND/NOT_FOUND、关联工单 1）、`26-business-import-report.png`（导入 JSON 对话框逐条报告：`支付回调 UNCHANGED` 与 `坏模块 FAILED`“url 仅支持 http/https 协议”）、`27-ticket-detail-business-modules.png`（工单 1 详情「业务模块（1）」区块、不注入提示词/不作为证据声明、解除关联与新增 3 行审计）、`28-module-list-backend-unreachable.png`（停止后端后模块列表错误 Alert + 重试按钮，无空表格/“暂无”占位）
 
 ## 协作文档
 

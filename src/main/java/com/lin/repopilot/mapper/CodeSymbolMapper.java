@@ -60,6 +60,11 @@ public interface CodeSymbolMapper {
             + "AND (LOCATE(#{qLower}, LOWER(s.name)) > 0 OR LOCATE(#{qLower}, LOWER(s.qualified_name)) > 0)")
     long countSearch(@Param("jobId") Long jobId, @Param("qLower") String qLower);
 
+    @Select("SELECT COUNT(*) FROM code_symbol s JOIN indexed_file f ON f.id = s.file_id "
+            + "WHERE s.index_job_id = #{jobId} AND f.path = #{filePath} AND s.qualified_name = #{qualifiedName}")
+    long countByJobPathAndQualifiedName(@Param("jobId") Long jobId, @Param("filePath") String filePath,
+                                        @Param("qualifiedName") String qualifiedName);
+
     @Delete("DELETE FROM code_symbol WHERE index_job_id = #{jobId}")
     int deleteByIndexJobId(@Param("jobId") Long jobId);
 }

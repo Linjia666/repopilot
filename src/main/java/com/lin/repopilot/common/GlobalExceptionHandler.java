@@ -27,7 +27,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException e,
                                                                    HttpServletRequest request) {
         String uri = request.getRequestURI();
-        if (uri != null && uri.startsWith("/api/repositories")) {
+        if (uri != null && "/api/repositories".equals(uri) && "POST".equalsIgnoreCase(request.getMethod())) {
             return ResponseEntity.badRequest()
                     .body(ApiResponse.error(ErrorCode.INVALID_URL.name(), "请求体不是合法 JSON（需要 {\"url\": \"https://github.com/{owner}/{repo}\"}）"));
         }

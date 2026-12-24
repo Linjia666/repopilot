@@ -331,3 +331,73 @@ CREATE TABLE IF NOT EXISTS ticket_comment (
     KEY idx_ticket_comment_ticket (ticket_id, id),
     CONSTRAINT fk_ticket_comment_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS business_module (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    repository_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    summary VARCHAR(500) NULL,
+    description MEDIUMTEXT NULL,
+    owner VARCHAR(64) NULL,
+    created_by VARCHAR(64) NOT NULL,
+    updated_by VARCHAR(64) NOT NULL,
+    lock_version INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_business_module_repo_name (repository_id, name),
+    KEY idx_business_module_repo_updated (repository_id, updated_at),
+    CONSTRAINT fk_business_module_repository FOREIGN KEY (repository_id) REFERENCES repository (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS business_asset (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    module_id BIGINT NOT NULL,
+    asset_type VARCHAR(24) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    identifier VARCHAR(500) NULL,
+    detail VARCHAR(2000) NULL,
+    url VARCHAR(1000) NULL,
+    created_by VARCHAR(64) NOT NULL,
+    updated_by VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_business_asset_module_type_name (module_id, asset_type, name),
+    KEY idx_business_asset_module (module_id, id),
+    CONSTRAINT fk_business_asset_module FOREIGN KEY (module_id) REFERENCES business_module (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS business_code_ref (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    module_id BIGINT NOT NULL,
+    file_path VARCHAR(500) NOT NULL,
+    qualified_name VARCHAR(300) NOT NULL,
+    ref_key CHAR(64) NOT NULL,
+    validation_status VARCHAR(16) NOT NULL,
+    validated_snapshot_id BIGINT NULL,
+    validated_index_job_id BIGINT NULL,
+    validated_at DATETIME NULL,
+    created_by VARCHAR(64) NOT NULL,
+    updated_by VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_business_code_ref_module_key (module_id, ref_key),
+    KEY idx_business_code_ref_module (module_id, id),
+    KEY idx_business_code_ref_status (validation_status),
+    CONSTRAINT fk_business_code_ref_module FOREIGN KEY (module_id) REFERENCES business_module (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_business_module (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    module_id BIGINT NOT NULL,
+    created_by VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ticket_business_module (ticket_id, module_id),
+    KEY idx_ticket_business_module_module (module_id, id),
+    CONSTRAINT fk_ticket_business_module_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE,
+    CONSTRAINT fk_ticket_business_module_module FOREIGN KEY (module_id) REFERENCES business_module (id) ON DELETE RESTRICT
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

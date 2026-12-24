@@ -82,7 +82,7 @@ class TicketWorkflowServiceTest {
         TicketMutationLock ticketLock = new TicketMutationLock();
         TicketService ticketService = new TicketService(ticketMapper, repositoryMapper, snapshotMapper,
                 investigationMapper, commentMapper, textProcessor, auditService, txManager,
-                new RepositoryMutationLock(), ticketLock);
+                new RepositoryMutationLock(), ticketLock, mock(BusinessModuleService.class));
         workflow = new TicketWorkflowService(ticketMapper, investigationMapper, commentMapper, taskMapper,
                 snapshotMapper, repositoryMapper, investigationService, ticketService, auditService, textProcessor,
                 properties, txManager, ticketLock);

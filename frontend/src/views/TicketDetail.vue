@@ -163,6 +163,49 @@
 
       <el-card shadow="never" style="margin-bottom: 16px">
         <template #header>
+          <div class="card-head">
+            <span class="section-title">业务模块（{{ ticket.businessModules.length }}）</span>
+            <div>
+              <span class="hint-inline" style="margin-right: 10px">
+                仅作业务上下文展示，不注入调查提示词、不作为证据
+              </span>
+              <el-button size="small" type="primary" plain @click="openLinkModule">关联业务模块</el-button>
+            </div>
+          </div>
+        </template>
+        <el-table :data="ticket.businessModules" border stripe empty-text="尚未关联业务模块">
+          <el-table-column label="模块" min-width="190">
+            <template #default="{ row }">
+              <el-link type="primary" @click="router.push(`/modules/${row.moduleId}`)">{{ row.moduleName }}</el-link>
+              <div class="hint-inline">{{ row.summary ?? '（无摘要）' }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="负责人" width="110">
+            <template #default="{ row }">{{ row.owner ?? '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="assetCount" label="资产" width="70" />
+          <el-table-column label="代码关联校验" min-width="270">
+            <template #default="{ row }">
+              已找到 {{ row.foundCount }} · 未找到 {{ row.notFoundCount }} · 无索引 {{ row.noIndexCount }} ·
+              无快照 {{ row.noSnapshotCount }}（共 {{ row.codeRefCount }} 条）
+            </template>
+          </el-table-column>
+          <el-table-column label="关联人 / 时间" width="190">
+            <template #default="{ row }">
+              <div>{{ row.linkedBy }}</div>
+              <div class="hint-inline">{{ row.linkedAt }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" type="danger" plain @click="handleUnlinkModule(row)">解除关联</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-card>
+
+      <el-card shadow="never" style="margin-bottom: 16px">
+        <template #header>
           <span class="section-title">评论（{{ ticket.comments.length }}）</span>
         </template>
         <div v-if="ticket.comments.length === 0" class="hint-inline" style="margin-bottom: 10px">暂无评论</div>
@@ -211,6 +254,57 @@
         </el-table>
       </el-card>
     </template>
+
+    <el-dialog v-model="linkVisible" title="关联业务模块（不改工单状态）" width="620px" :close-on-click-modal="false">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        title="仅可选择同一仓库的业务模块；关联/解除不会修改工单状态与 lockVersion，但会写入审计（from_state = to_state）。"
+      />
+      <el-alert v-if="linkError" type="error" show-icon :closable="false">
+        <template #title>
+          <span>{{ linkError }}</span>
+          <el-button size="small" type="danger" plain style="margin-left: 12px" @click="loadLinkCandidates">
+            重试
+          </el-button>
+        </template>
+      </el-alert>
+      <div v-else-if="linkLoading" class="hint-inline">正在加载同仓库业务模块…</div>
+      <template v-else>
+        <el-alert
+          v-if="linkCandidates.length === 0"
+          type="info"
+          :closable="false"
+          show-icon
+          title="该仓库暂无其他可关联的业务模块（已成功加载，非加载失败）"
+        />
+        <el-form v-else label-width="88px">
+          <el-form-item label="业务模块" required>
+            <el-select v-model="linkModuleId" placeholder="选择同仓库业务模块" style="width: 100%">
+              <el-option
+                v-for="m in linkCandidates"
+                :key="m.id"
+                :label="`${m.name} · ${m.assetCount} 资产 / ${m.codeRefCount} 代码关联`"
+                :value="m.id"
+              />
+            </el-select>
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button @click="linkVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="actionBusy"
+          :disabled="linkError !== '' || linkLoading || linkModuleId == null"
+          @click="submitLinkModule"
+        >
+          关联
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="editVisible" title="编辑工单（仅 OPEN 状态）" width="760px" :close-on-click-modal="false">
       <el-form label-width="96px">
@@ -323,6 +417,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listRepositories, listSnapshots } from '../api/repositories'
 import {
+  linkTicketModule,
+  listBusinessModules,
+  unlinkTicketModule
+} from '../api/businessModules'
+import {
   addComment,
   confirmRootCause,
   deleteTicket,
@@ -334,12 +433,14 @@ import {
   updateTicket
 } from '../api/tickets'
 import type {
+  BusinessModuleSummaryView,
   RepositoryView,
   SnapshotView,
   TicketAuditView,
   TicketBugType,
   TicketDetailView,
-  TicketPriority
+  TicketPriority,
+  TicketBusinessModuleView
 } from '../api/types'
 import { errorText } from '../utils/format'
 import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
@@ -373,6 +474,12 @@ const editForm = reactive({
   environment: '',
   assignee: ''
 })
+
+const linkVisible = ref(false)
+const linkModuleId = ref<number | null>(null)
+const linkCandidates = ref<BusinessModuleSummaryView[]>([])
+const linkLoading = ref(false)
+const linkError = ref('')
 
 const confirmVisible = ref(false)
 const confirmForm = reactive({ reviewer: '', comment: '' })
@@ -641,6 +748,84 @@ async function submitReject() {
     ticket.value = await rejectTicket(ticketId.value, reasonForm.operator.trim(), reasonForm.reason)
     rejectVisible.value = false
   }, '工单已驳回')
+}
+
+async function loadLinkCandidates() {
+  if (!ticket.value) return
+  linkLoading.value = true
+  linkError.value = ''
+  linkCandidates.value = []
+  try {
+    // Load every page (backend caps size at 100) so repositories with >100 modules are not truncated.
+    const all: BusinessModuleSummaryView[] = []
+    let pageNo = 1
+    let totalPages = 1
+    do {
+      const page = await listBusinessModules(ticket.value.repositoryId, { page: pageNo, size: 100 })
+      all.push(...page.items)
+      totalPages = page.totalPages
+      pageNo += 1
+    } while (pageNo <= totalPages)
+    const linked = new Set(ticket.value.businessModules.map((m) => m.moduleId))
+    linkCandidates.value = all.filter((m) => !linked.has(m.id))
+  } catch (e) {
+    linkError.value = `加载同仓库业务模块失败：${errorText(e)}`
+  } finally {
+    linkLoading.value = false
+  }
+}
+
+function openLinkModule() {
+  if (!requireOperator()) return
+  linkModuleId.value = null
+  linkCandidates.value = []
+  linkError.value = ''
+  linkVisible.value = true
+  void loadLinkCandidates()
+}
+
+async function submitLinkModule() {
+  const op = requireOperator()
+  if (!op) return
+  if (linkModuleId.value == null) {
+    ElMessage.warning('请选择业务模块')
+    return
+  }
+  actionBusy.value = true
+  try {
+    ticket.value = await linkTicketModule(ticketId.value, linkModuleId.value, op)
+    linkVisible.value = false
+    ElMessage.success('已关联业务模块（工单状态未变更）')
+    await loadAll(false)
+  } catch (e) {
+    ElMessage.error(`关联失败：${errorText(e)}`)
+  } finally {
+    actionBusy.value = false
+  }
+}
+
+async function handleUnlinkModule(row: TicketBusinessModuleView) {
+  const op = requireOperator()
+  if (!op) return
+  try {
+    await ElMessageBox.confirm(
+      `确认解除与业务模块「${row.moduleName}」的关联？不会修改工单状态。`,
+      '解除关联',
+      { type: 'warning', confirmButtonText: '解除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  actionBusy.value = true
+  try {
+    ticket.value = await unlinkTicketModule(ticketId.value, row.moduleId, op)
+    ElMessage.success('已解除业务模块关联')
+    await loadAll(false)
+  } catch (e) {
+    ElMessage.error(`解除关联失败：${errorText(e)}`)
+  } finally {
+    actionBusy.value = false
+  }
 }
 
 async function handleDelete() {
