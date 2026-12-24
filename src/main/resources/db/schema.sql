@@ -203,3 +203,48 @@ CREATE TABLE IF NOT EXISTS patch_suggestion (
     KEY idx_patch_task (investigation_task_id, id),
     CONSTRAINT fk_patch_task FOREIGN KEY (investigation_task_id) REFERENCES investigation_task (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS patch_validation (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    patch_suggestion_id BIGINT NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    error_code VARCHAR(40) NULL,
+    error_message VARCHAR(500) NULL,
+    log_text MEDIUMTEXT NULL,
+    exit_code INT NULL,
+    image VARCHAR(200) NULL,
+    duration_ms BIGINT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME(3) NULL,
+    finished_at DATETIME(3) NULL,
+    PRIMARY KEY (id),
+    KEY idx_patch_validation_patch (patch_suggestion_id, id),
+    CONSTRAINT fk_patch_validation_patch FOREIGN KEY (patch_suggestion_id)
+        REFERENCES patch_suggestion (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS secret_scan (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    index_job_id BIGINT NOT NULL,
+    files_scanned INT NOT NULL DEFAULT 0,
+    files_skipped_sensitive INT NOT NULL DEFAULT 0,
+    finding_count INT NOT NULL DEFAULT 0,
+    truncated TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_secret_scan_job (index_job_id),
+    CONSTRAINT fk_secret_scan_job FOREIGN KEY (index_job_id) REFERENCES index_job (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS secret_finding (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    index_job_id BIGINT NOT NULL,
+    path VARCHAR(700) NOT NULL,
+    line_no INT NOT NULL,
+    finding_type VARCHAR(32) NOT NULL,
+    masked_snippet VARCHAR(120) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_secret_finding_job (index_job_id, path, line_no),
+    CONSTRAINT fk_secret_finding_job FOREIGN KEY (index_job_id) REFERENCES index_job (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

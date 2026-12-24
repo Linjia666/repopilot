@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）。**Patch 仅为建议**：不自动应用到工作区、不执行目标仓库脚本/构建/测试、不做 git 写操作、不做向量检索。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索。
 
 ## 技术栈
 
@@ -11,6 +11,7 @@ AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」�
 | 代码解析 | JavaParser `3.29.0`（`javaparser-symbol-solver-core`，传递引入 `javaparser-core:3.29.0`、`javassist:3.33.0-GA`、`guava:33.8.0-jre`、`checker-qual:3.55.1`） |
 | LLM | LangChain4j `1.1.0`（`langchain4j` + `langchain4j-open-ai` + `langchain4j-http-client-jdk`），走智谱 OpenAI 兼容端点 `https://open.bigmodel.cn/api/paas/v4`，默认模型 `glm-4-flash`（免费保底，可用 `BIGMODEL_MODEL` 或配置覆盖；`glm-4-plus` 为付费可选） |
 | 前端 | Vue 3 + TypeScript + Vite + Element Plus（端口 5174，`/api` 代理到 8083） |
+| 沙箱（第 5 期） | Docker（隔离容器离线构建/测试；默认镜像 `repopilot-sandbox-maven:17`，可由 `docker/sandbox/Dockerfile` 基于 `maven:3.9-eclipse-temurin-17` 派生；Docker daemon 不可用时 `503 SANDBOX_UNAVAILABLE`，不降级） |
 
 JGit 版本说明：Maven Central 上最新版 `8.0.0.202612020050-r` 的父 POM 要求 `java.version=25`，与本项目 Java 17 不兼容；`7.8.1.202611041320-r` 的父 POM 要求 `java.version=17`，是最新的 Java 17 兼容版本，已锁定。
 
@@ -38,17 +39,21 @@ RepoPilot/
 │  │                              StartupRecovery、RepositoryMutationLock、
 │  │                              InvestigationLlmClient、InvestigationPrompts、InvestigationToolbox、
 │  │                              InvestigationReportValidator、InvestigationWorker、InvestigationService、
-│  │                              PatchPromptBuilder、PatchEditValidator、UnifiedDiffGenerator、PatchGenerationService
+│  │                              PatchPromptBuilder、PatchEditValidator、UnifiedDiffGenerator、PatchGenerationService、
+│  │                              SecretScanner、SecretScanService、SandboxRunner、DockerSandboxRunner、
+│  │                              SandboxCommandBuilder、SandboxResultClassifier、PatchValidationService、
+│  │                              SandboxRunRequest、SandboxRunResult
 │  ├─ mapper/                     MyBatis 注解 Mapper
 │  └─ model/                      entity / dto
-├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词）
+├─ docker/sandbox/Dockerfile      沙箱镜像派生文件（maven:3.9-eclipse-temurin-17 + git，USER 1000:1000）
+├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
 │     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation
 │     ├─ components/              SourceViewer（纯文本源码查看器）
 │     └─ api/                     http / repositories / investigations / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）与第 4 期（17）截图
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）与第 5 期（18-20）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -119,6 +124,7 @@ npm run dev
 - 工作区：清理 `workspace/snapshots/` 下没有被任何快照记录引用的孤儿目录（含只读的 `.git` 对象文件）。
 - 调查：遗留的 `PENDING/INVESTIGATING` 调查任务保留任务与已记录步骤，标记为 `FAILED`（`error_code='INVESTIGATION_FAILED'`，说明“服务重启导致调查任务中断，未完成的调查已作废，已记录的步骤保留”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻，计数器保留。
 - 修复建议：遗留的 `PENDING/GENERATING` `patch_suggestion` 记录标记为 `FAILED`（`error_code='PATCH_FAILED'`，说明“服务重启导致修复建议生成中断，未完成的生成已作废”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻；已有 JSON/diff 列保持原值（中断记录本应为 `NULL`），不产出假 diff。
+- 沙箱验证：遗留的 `PENDING/RUNNING` `patch_validation` 记录标记为 `FAILED`（`error_code='SANDBOX_INTERRUPTED'`，说明“服务重启导致沙箱验证中断，未完成的验证已作废”），`finished_at` 记为恢复时刻。容器名为随机 UUID 且未落库，启动时不按名清理遗留容器；运行中的容器由 `--rm`、固定脚本内 `timeout` 与进程退出时 `finally` 的 `docker rm -f` 兜底，进程被强杀等极端情况下可能残留容器，可用 `docker ps -a --filter label=repopilot.sandbox=true` 人工清理（未实机验证）。
 
 ## 代码理解与索引
 
@@ -360,6 +366,112 @@ npm run dev
 - **能力边界（如实）**：`glm-4-flash` 两次生成的建议均只是改写错误提示文案（v1 甚至删去“无法区分”的说明），没有实现报告 `fixSuggestions` 中“区分 `NOT_PUBLIC` 与 `NOT_FOUND`”的修复方向——链路与校验可用，但**建议语义是否真正修复根因不可靠**，须人工审阅。前端截图 `docs/screenshots/17-investigation-patch.png`（v2 READY、v1/v2 历史、diff 着色、校验表、展开片段纯文本）。
 - **评审后修正与冒烟**：code-review 双轴后修正了下载补任务存在校验（未知任务下载 `404 NOT_FOUND`）、`READY` 但缺 diff 的提示文案、异常摘要兜底去重、`LLM_NOT_CONFIGURED` 统一用 `ErrorCode` 枚举名、源码行追加前检查 `max-input-chars`、前端文件头着色判定（仅 `--- a/`/`+++ b/`）；`mvn test` 160/160 通过、前端构建通过并重新打包 jar。修正后只做只读冒烟（未重新调用模型）：task 30 的 v1/v2 列表与下载结果不变（v1 sha256 仍为 `37c75917...`，v2 `Content-Length: 1754`），未知任务下载 → `404 NOT_FOUND`，`version=99` → `404 PATCH_NOT_FOUND`。
 
+## Patch 沙箱验证与内容级密钥扫描（第 5 期）
+
+### 安全模型与容器隔离
+
+目标仓库代码不可信：应用 diff 并编译/测试等价于执行任意代码，因此**宿主机绝不直接运行 `mvn`/脚本**，全部在一次性 Docker 容器内执行；Docker 不可用时返回 `503 SANDBOX_UNAVAILABLE` 并拒绝，**不降级到宿主机**。`DockerSandboxRunner` 仅通过 `ProcessBuilder` 调用 `docker` CLI：
+
+- 启动前 `preflight`：`docker version --format {{.Server.Version}}`（15s 超时）→ `docker image inspect <image>` → 本地 Maven 仓库目录可读；任一失败返回原因，`PatchValidationService` 抛 `503`，**不插入 `patch_validation` 记录**。
+- 容器参数（`SandboxCommandBuilder`）：`docker run --rm -i --name repopilot-sbx-<uuid> --label repopilot.sandbox=true --label repopilot.validation=<id> --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --memory 1024m --memory-swap 1024m --cpus 1 --pids-limit 128 --tmpfs /tmp:rw,mode=1777,size=64m --tmpfs /work:rw,mode=1777,size=256m --env HOME=/tmp --env MAVEN_CONFIG=/tmp/.m2 --env "MAVEN_OPTS=-Xmx384m -Djava.io.tmpdir=/tmp" --mount type=bind,source=<快照目录>,target=/src,readonly --mount type=bind,source=<m2 仓库>,target=/m2,readonly <image> sh -c <脚本>`。
+- 快照工作区只读挂载；容器内先 `cp -R /src/. /work/` 到 tmpfs（不使用 `cp -a`，避免在 Windows 绑定挂载上保留时间戳/属主失败）并对副本内容 `find /work -mindepth 1 -exec chmod u+w {} +`；diff 经 stdin（`docker run -i`）写入 `/tmp/patch.diff`，**不作为进程参数**；挂载路径含逗号直接拒绝（`IllegalArgumentException`）。
+- 子进程环境移除 `MYSQL_ROOT_PASSWORD`、`BIGMODEL_API_KEY`、`GITHUB_TOKEN`；输出内存收集上限 256KB（`BoundedOutputCollector`）；宿主机硬超时 `waitFor(360s)` 到期 `docker rm -f` + `destroyForcibly`；`finally` 总执行 `docker rm -f <name>`（15s 超时，忽略异常）。
+- 镜像：默认 `repopilot-sandbox-maven:17`，由 `docker/sandbox/Dockerfile` 基于 `maven:3.9-eclipse-temurin-17` 安装 `git`/`ca-certificates` 并 `USER 1000:1000` 派生（构建命令见 Dockerfile 注释：`docker build -t repopilot-sandbox-maven:17 -f docker/sandbox/Dockerfile docker/sandbox`；已实机构建，容器内 `git 2.43.0`、`mvn 3.9.16`、uid 1000）；本地 Maven 仓库默认 `${user.home}/.m2/repository`，只读挂载到 `/m2`（`repopilot.sandbox.maven-repo-path` 可覆盖）。
+
+### 容器内脚本与结果分类
+
+固定脚本（`SandboxCommandBuilder.script`，不执行 `mvnw`、无任何 `http(s)` 访问）：
+
+1. `cat > /tmp/patch.diff || exit 30` → `cp -R /src/. /work/ || exit 30` → `find /work -mindepth 1 -exec chmod u+w {} + 2>/dev/null || true` → `cd /work` → `export HOME=/tmp` → `git config --global --add safe.directory /work` → `git config --global core.autocrlf true`（与宿主 Windows 快照的 CRLF 工作区保持一致，否则 LF diff 无法匹配）；
+2. `timeout -k 5 <apply=20s> git apply --check /tmp/patch.diff`：`124/137` → exit 15，非 0 → exit 10；通过后 `git apply --whitespace=nowarn`（同码）；
+3. `timeout -k 5 <compile=120s> mvn -o -B -ntp -Dmaven.repo.local=/m2 -Duser.home=/tmp -Daether.syncContext.named.factory=noop -Daether.enhancedLocalRepository.trackingFilename=_repopilot_untracked compile`：`124/137` → exit 11，非 0 → exit 12；
+4. 编译通过后再 `timeout -k 5 <test=180s> mvn -o -B -ntp -Dmaven.repo.local=/m2 -Duser.home=/tmp -Daether.syncContext.named.factory=noop -Daether.enhancedLocalRepository.trackingFilename=_repopilot_untracked test`：`124/137` → exit 13，非 0 → exit 14；全部通过 `exit 0`。两个 Maven 命令均带 `trackingFilename` 覆盖，使只读挂载的离线缓存忽略 `_remote.repositories` 的仓库来源标记（本机缓存条目来自 `central-<hash>`，容器默认 `central` 会把它们判为不可用）；仍为严格离线（`-o`），缺包时退出码与日志模式照常映射为 `DEPENDENCY_UNAVAILABLE`。
+
+`SandboxResultClassifier` 映射（`exit_code` 原样落库）：
+
+| 结果 | 条件 | error_code |
+|---|---|---|
+| `PASSED` | exit 0 | — |
+| `APPLY_FAILED` | exit 10 | — |
+| `COMPILE_FAILED` | exit 12 且输出不匹配离线依赖模式 | — |
+| `TEST_FAILED` | exit 14 且输出不匹配离线依赖模式 | — |
+| `DEPENDENCY_UNAVAILABLE` | exit 12/14 且输出匹配 `could not resolve dependencies`/`cannot access .* in offline mode`/`has not been downloaded from it before`/`non-resolvable parent pom`/`the following artifacts could not be resolved`/`could not transfer artifact`/`failed to read artifact descriptor` | — |
+| `TIMEOUT` | exit 11（编译）/13（测试）/15（apply）或宿主机硬超时（`docker rm -f` + 强杀进程） | — |
+| `FAILED` | exit 30（准备阶段失败）、其它非 0、`docker run` 启动失败/中断；输出匹配 `cannot connect to the docker daemon` 等模式时 `SANDBOX_UNAVAILABLE` | `SANDBOX_UNAVAILABLE` / `SANDBOX_ERROR` |
+
+日志与消息净化：去除 NUL、OSC 与 ANSI 转义、其它 BEL/BS/孤立 ESC、CRLF 归一、`SecretScanner.redactText` 掩码凭据并掩码多行私钥头部与密钥体、工作区根路径替换为 `<workspace>`、m2 路径替换为 `<maven-repo>`；日志超过 `max-log-chars=12000` 字符时截断正文并追加 `…（日志已截断，原长度 N 字符）`，**总长度不超过该上限**；空日志存 `NULL`；`error_message` 单行化并截断 500 字符。
+
+### 状态、存储与异步执行
+
+- `patch_validation` 状态：`PENDING → RUNNING → PASSED / APPLY_FAILED / COMPILE_FAILED / TEST_FAILED / DEPENDENCY_UNAVAILABLE / TIMEOUT / FAILED`；`failed` 的 `error_code` 为 `SANDBOX_UNAVAILABLE`、`SANDBOX_ERROR` 或服务重启时的 `SANDBOX_INTERRUPTED`；`image` 记录本次镜像名，`exit_code` 记录容器退出码，`duration_ms` 为验证耗时，`log_text` 为脱敏截断日志。
+- `POST /api/investigations/{id}/patch/validate?version=` 在进程内互斥锁内：任务 404 → `version<1` 400 → patch 404 `PATCH_NOT_FOUND`（缺省取最新版本）→ 非 `READY` 或 diff 为空 `409 PATCH_NOT_READY` → 该 patch 已有 `PENDING/RUNNING` 活动记录直接返回该记录（不新建、不重复执行）→ 快照/工作区路径校验 → `preflight`（失败 `503 SANDBOX_UNAVAILABLE`，不建记录）→ 插入 `PENDING` 行 → 提交 `sandboxExecutor`（`core=1/max=1/queue=2/AbortPolicy`，`sandbox-` 前缀）；队列满记 `FAILED/SANDBOX_ERROR`（“沙箱验证队列已满…”）。
+- `GET /api/investigations/{id}/patch/validation?version=` 返回该 patch 版本最新一条（`ORDER BY id DESC LIMIT 1`）；从未验证返回 `404 PATCH_VALIDATION_NOT_FOUND`。
+- `runJob` 以条件更新 `WHERE status='PENDING'` 认领任务；执行前再次确认 patch 仍为 `READY` 且 diff 非空、任务/快照存在、工作区路径有效、m2 目录存在；异常写 `FAILED/SANDBOX_ERROR` 并脱敏；完成日志仅 `Patch validation <id> finished: status=…, exitCode=…, durationMs=…`（不打印 diff/源码/完整日志）。
+
+### API、配置与前端
+
+| 方法 & 路径 | 说明 |
+|---|---|
+| `POST /api/investigations/{id}/patch/validate?version=` | 提交沙箱验证，返回 `202 SandboxValidationView`（活动记录复用）；任务不存在 `404 NOT_FOUND`；`version<1` `400 INVALID_PARAMETER`；版本不存在 `404 PATCH_NOT_FOUND`；非 `READY`/diff 空 `409 PATCH_NOT_READY`；Docker/镜像/m2 不可用 `503 SANDBOX_UNAVAILABLE`（不建记录、不执行） |
+| `GET /api/investigations/{id}/patch/validation?version=` | 查询该版本最新沙箱验证结果（`200 SandboxValidationView`）；从未验证 `404 PATCH_VALIDATION_NOT_FOUND`；其余校验同上 |
+| `GET /api/snapshots/{id}/secret-findings` | 查询快照最新成功索引的密钥扫描结果；快照不存在 `404 NOT_FOUND`；无可用索引 `409 INDEX_NOT_READY`；旧索引无扫描记录 `scanned=false` 空列表；否则 `{snapshotId, indexJobId, scanned, filesScanned, filesSkippedSensitive, findingCount, truncated, findings[{path, line, type, maskedSnippet}]}` |
+
+- `SandboxValidationView{id, patchSuggestionId, patchVersion, status, errorCode, errorMessage, logText, exitCode, image, durationMs, createdAt, startedAt, finishedAt}`。
+- 配置（`repopilot.sandbox.*` / `repopilot.secret.*`，默认值在 `AppProperties`，**未写入 `application.properties`**，启动时 `validateConfig` 校验非法即失败）：
+
+| 配置 | 默认 | 校验范围 / 说明 |
+|---|---|---|
+| `repopilot.sandbox.image` | `repopilot-sandbox-maven:17` | 只允许 `[A-Za-z0-9][A-Za-z0-9._/:@-]*` |
+| `repopilot.sandbox.docker-command` | `docker` | 非空 |
+| `repopilot.sandbox.maven-repo-path` | 空（`${user.home}/.m2/repository`） | 只读挂载到 `/m2` |
+| `repopilot.sandbox.memory-mb` | `1024` | 256–4096；容器同时以 `--memory-swap` 设为相同值（禁 swap） |
+| `repopilot.sandbox.cpus` | `1` | 1–4 |
+| `repopilot.sandbox.pids-limit` | `128` | 32–512 |
+| `repopilot.sandbox.work-tmpfs-mb` / `tmp-tmpfs-mb` | `256` / `64` | 32–1024 / 16–512 |
+| `repopilot.sandbox.apply-timeout-seconds` / `compile-timeout-seconds` / `test-timeout-seconds` | `20` / `120` / `180` | 5–120 / 10–900 / 10–1800 |
+| `repopilot.sandbox.hard-timeout-seconds` | `360` | ≥ 三阶段超时之和且 ≤7200 |
+| `repopilot.sandbox.max-log-chars` | `12000` | 1000–100000 |
+| `repopilot.sandbox.core-pool-size` / `max-pool-size` / `queue-capacity` | `1` / `1` / `2` | `core≥1`、`max≥core`、`queue≥0` |
+| `repopilot.secret.max-findings` | `500` | 1–2000（总命中上限，超出 `truncated=true`） |
+| `repopilot.secret.max-file-bytes` | `262144` | 512–2097152（超过则不扫描该文件） |
+| `repopilot.secret.max-line-chars` | `1000` | 100–5000（行长截断后再匹配） |
+| `repopilot.secret.max-snippet-chars` | `120` | 16–120 |
+| `repopilot.secret.max-findings-per-file` | `20` | 1–`max-findings`（单文件上限，超出置 `truncated=true` 并跳过该文件剩余行） |
+
+- 前端（`Investigation.vue`）：`READY` 且有 diff 的 Patch 卡片新增「沙箱验证」按钮（`PENDING/RUNNING` 时禁用并每秒轮询 `GET .../patch/validation`）；展示状态 tag（`PASSED` 绿、`APPLY_FAILED/COMPILE_FAILED/TEST_FAILED/FAILED` 红、`DEPENDENCY_UNAVAILABLE/TIMEOUT` 黄、`PENDING/RUNNING` 灰）、验证版本、耗时、退出码、错误码/信息、镜像、完成时间与「展开日志/收起日志」纯文本 `<pre>`（`{{ }}` 插值，不使用 `v-html`）；切换任务/历史版本时重置并停止轮询，切版本重载该版本验证结果（未验证显示提示）；`503 SANDBOX_UNAVAILABLE` 以页面错误块 + `ElMessage` 明示。提示文案注明仅在隔离 Docker 容器内离线执行、宿主机不直接运行 mvn/脚本、快照工作区不被改动。
+
+### 内容级密钥扫描
+
+- 随索引任务执行：`IndexWorker` 读取成功（`PARSED` 或 `PARSE_FAILED`）的 Java 文件内容后纳入扫描；另外对索引中 `FILE` 类型、非敏感、非 Java、大小 ≤ `max-file-bytes` 且路径命中**配置允许清单**（`.env.example`、`.env.sample` 或扩展名 `properties/yml/yaml/json/xml/toml/ini/cfg/conf`）的文件读取 Git blob（严格 UTF-8、无 NUL 才扫描，异常静默跳过）；**敏感文件（`.env`、`*.pem`、`*.key` 等）与其它非 Java/非配置文件一律不读内容**，敏感文件仅计入 `files_skipped_sensitive`。
+- 规则（按序匹配、同行重叠区间去重、占位符不算命中；`isSecretScanConfig` 允许清单外不扫描）：
+
+| 类型 | 模式（概括） | 掩码 |
+|---|---|---|
+| `PRIVATE_KEY` | `-----BEGIN [RSA/EC/DSA/OPENSSH/ENCRYPTED/PGP ]PRIVATE KEY-----` | 固定 `-----BEGIN ***PRIVATE KEY-----` |
+| `API_KEY` | `api[_-]?key` / `apikey` / `access[_-]?key([_-]?id)?` / `secret[_-]?access[_-]?key` + `:`/`=` + 12 位以上值；或 `sk-[A-Za-z0-9]{20,}`、`AKIA[0-9A-Z]{16}` | 前 2 字符 + `***` + 后 2 字符 |
+| `TOKEN` | `token` / `access_token` / `auth_token` / `refresh_token` / `api_token` + `:`/`=` + 8 位以上值；或 `ghp_[A-Za-z0-9]{20,}`、`github_pat_[A-Za-z0-9_]{20,}` | 同上 |
+| `SECRET` | `secret` / `client_secret` / `secret_key` / `app_secret` + `:`/`=` + 8 位以上值 | 同上 |
+| `PASSWORD` | `password` / `passwd` / `pwd` + `:`/`=` + 4 位以上值 | 同上（长度 ≤4 显示 `****`） |
+
+- 占位符忽略：值以 `${`、`{{`、`<`、`$(` 开头，或整体匹配 `*+`/`x+`/`X+`/`your[_-].*`/`change[_-]?me`/`changeme`/`example`/`placeholder`/`dummy`/`sample`/`none`/`null`/`true`/`false`（大小写不敏感）。
+- 存储：`secret_scan`（每 `index_job_id` 唯一：扫描文件数、跳过敏感文件数、命中数、`truncated`）与 `secret_finding`（`path`、`line_no`、`finding_type`、`masked_snippet`）；**完整密钥值、原始行文本不落库、不写日志、不返回 API**；`SecretScanner.redactText` 同时用于沙箱日志脱敏（保持非密钥文本与占位符不变）。
+- `IndexPersistenceService.switchIndex` 在同一事务内写入 `secret_scan`（批量 500 条插 `secret_finding`）后再 `markSuccess`；`scanResult` 为空/索引失败不写扫描记录。
+- 前端（`RepoDetail.vue`）：快照表新增「密钥扫描」列——`命中 N`（红）/`0 命中`（绿）/`未扫描`（灰，提示旧索引无扫描记录、重新索引后生成）/`未索引`（快照无可用索引）；点击「查看」弹窗展示扫描文件数、跳过敏感文件数、命中数、是否截断与命中表（文件、行号、类型、脱敏片段，纯文本 monospace），并注明“仅保存脱敏片段；敏感文件不读取内容”。
+
+### 实机验证摘要（2026-12-23 首测 + 2026-12-24 Docker 补测）
+
+完整原始结果与未实测清单见 [`docs/evaluation/phase5-sandbox-secret-scan.md`](docs/evaluation/phase5-sandbox-secret-scan.md)。
+
+- **Docker 就绪与镜像（2026-12-24 补测）**：客户端/服务端均 `29.7.2`；本地已有 `maven:3.9-eclipse-temurin-17`，按 `docker/sandbox/Dockerfile` 实机构建派生镜像 `repopilot-sandbox-maven:17`（800MB，`docker build --progress=plain` 成功）；镜像内验证 `id -u = 1000`、`git version 2.43.0`、`mvn 3.9.16`。
+- **task 30（快照 #6，旧版 repopilot）patch v1/v2**：`POST .../patch/validate?version=1` → `id=5 TEST_FAILED, exitCode=14, durationMs=122522, errorMessage="mvn -o test 失败（退出码 14）"`；`version=2` → `id=6 TEST_FAILED, exitCode=14, durationMs=125787`。两份验证均 `git apply` 与 `mvn -o compile` 成功（v1 编译 `BUILD SUCCESS` 38.8s），测试阶段 5 个非 Spring 测试类共 10 个测试通过（`WorkspaceManagerTest 3 / UrlValidatorTest 2 / SensitiveRulesTest 2 / GitTreeInspectorTest 1 / FileTreeServicePathTest 2`），随后 `RepoPilotApplicationTests` 在无网络/无 MySQL 的容器内启动失败导致 `TEST_FAILED`（环境性失败，与预期一致）。日志超过 12000 字符上限被截断（v1 原始 158202 字符，截断保留前 12000 字符并注明原长度；失败详情落在截断之后，未保留在 `log_text` 中）。原始响应 `target/scratch/p5-task30-v1.json`、`p5-task30-v2.json`。
+- **合成夹具（快照 #10，全部假凭据）**：v1（README 追加行，合法 diff）→ `id=8 PASSED, exitCode=0, durationMs=40846`（`BUILD SUCCESS`，`Tests run: 1, Failures: 0`）；v2（`SecretConfig.java` 语法错误）→ `id=9 COMPILE_FAILED, exitCode=12, durationMs=15597`（javac `';' expected` 等 4 个错误，`BUILD FAILURE`）；v3（上下文不匹配）→ `id=11 APPLY_FAILED, exitCode=10, durationMs=3411`（`error: patch failed: README.md:1` / `README.md: patch does not apply`）。夹具调整：`pom.xml` 固定 `maven-resources-plugin:3.3.1`（镜像内 Maven 3.9.16 默认 3.4.0 不在离线缓存）、amend 夹具提交为 `bca76739…` 并同步 DB 快照 #10 的 `commit_sha`；v3 原 diff 上下文恰好匹配 README 第 3 行而误为 PASSED（`id=10`），改为真正不匹配后重测得 APPLY_FAILED；`patch_validation` 的 `id 1–11` 保留了补测过程记录（含 `DEPENDENCY_UNAVAILABLE` 两次，均为离线缓存/插件版本问题迭代，最终每版本最新记录为上述结果）。
+- **真实运行暴露并已修复的容器脚本问题**：① 首跑 `cp -a` 在 Windows 只读绑定挂载上保留时间戳失败（exit 30）→ 改 `cp -R` + 对 `/work` 内容 `chmod u+w`，并设 `MAVEN_CONFIG=/tmp/.m2` 消除 entrypoint 对 `/root/.m2` 的权限噪声；② 快照 #6 工作区为 CRLF（宿主 `core.autocrlf=true`）而补丁为 LF，容器内 `git apply` 失败 → 脚本添加 `git config --global core.autocrlf true`；③ 本地 `.m2` 条目带 `_remote.repositories` 来源标记（`central-<hash>`）在离线容器被判不可用 → Maven 命令增加 `-Daether.enhancedLocalRepository.trackingFilename=_repopilot_untracked`（仍严格 `-o`，缺包仍归 `DEPENDENCY_UNAVAILABLE`）。`SandboxCommandBuilder` 与其测试同步更新。
+- **Docker 不可用降级验证（2026-12-23 首测，保留）**：daemon 未运行时 `POST .../patch/validate` 返回 `503 SANDBOX_UNAVAILABLE`（“沙箱不可用，已拒绝执行（不会在宿主机执行构建/测试）：Docker 不可用（无法连接 Docker daemon）”），`patch_validation` 不建记录、未在宿主机执行 mvn/脚本；`version=0 → 400`、`version=99 → 404 PATCH_NOT_FOUND`、未知任务 `404 NOT_FOUND`、未验证查询 `404 PATCH_VALIDATION_NOT_FOUND` 实机通过。
+- **密钥扫描（合成夹具，全部为假凭据）**：`GET /api/snapshots/10/secret-findings` 返回 `scanned=true, filesScanned=7, filesSkippedSensitive=2, findingCount=8, truncated=false`，8 条命中覆盖 `API_KEY/TOKEN/PASSWORD/SECRET/PRIVATE_KEY`（Java 常量 3 条、`application.properties` 3 条、`application.yml` 2 条，掩码如 `sk***GH`、`gh***ij`、`Fa***YZ`、`-----BEGIN ***PRIVATE KEY-----`）；占位符（`${DB_PASSWORD:}`、`<your-token>`、`.env.example` 的占位值）不命中；README（非 Java/配置）不扫描；`.env` 与 `docs/fake-private.pem` 不读不命中。12 个完整假密钥字面量在 API 响应、DB `secret_scan`/`secret_finding` 与后端日志中 `grep -F` 均 0 命中。未对快照 #6 重索引：`GET /api/snapshots/6/secret-findings` 返回 `scanned=false`（`indexJobId=3` 未变）。
+- **边界核验**：快照 #6 `HEAD=f116d2b…` 与夹具 `HEAD=bca76739…` 验证前后不变、`git status --porcelain` 0 行、关键文件 sha256 未变；`docker ps -a --filter label=repopilot.sandbox=true` 为空（无残留容器）；无沙箱临时目录；E 盘可用空间验证前后均为 1.1G；验证后 8083/5174/9223 均无监听、无残留 Vite/Chrome/后端进程；未 git 写。
+- **测试与截图**：全量 `mvn test` **190/190** 通过（`workspace/mvn-test-phase5-final.log`，`Total time: 31.189 s`）；前端 `npm run build` 通过；截图 `docs/screenshots/18-investigation-sandbox.png` 已更新为真实结果（task 30 patch v2 的 `TEST_FAILED` 状态、耗时 125.79s、退出码 14、折叠日志）；`19-repo-secret-scan.png`（密钥扫描结果弹窗）与 `20-repo-secret-scan-table.png`（仓库详情页「密钥扫描」列 `命中 8`）沿用首测截图。
+- **首测评审后修正**（交付前 code-review 双轴，详见验证文档 §8）：`startValidation` 将 Docker preflight 移出仓库互斥锁（锁内只做短 DB 校验与插入，preflight 后二次检查活动记录）；`DockerSandboxRunner` 改为异步线程写 diff 到 stdin（避免管道阻塞硬超时）、容器清理不阻塞读取输出、输出收集器同步访问、去掉重复 `docker rm -f` 与未用方法；`SecretScanner.redactText` 同步掩码多行私钥头部后的密钥体行；沙箱日志截断后总长度不超过 `max-log-chars`；补充清理 OSC/孤立 ESC 控制序列；`loadSandboxState` 切换版本先清空旧结果；README 修正容器重启清理、镜像 `git`、扫描上限与日志截断表述；测试断言收紧（日志总长 ≤1000、私钥体不残留、`maskValue` 截断）。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -374,7 +486,11 @@ npm run dev
 - `investigation_step`：调查步骤，唯一 `(task_id, seq)`，`task_id` 外键级联；`step_type`（`THOUGHT / TOOL_CALL / TOOL_RESULT / CONCLUSION`）、`tool_name`、`tool_args`、`result_summary`（截断后的结果/思考摘要）、`result_status`、`evidence_refs`（JSON 数组：文件+行范围，可带 `resolutionStatus`/`calleeName`）、`duration_ms`、`created_at`
 - `patch_suggestion`：修复建议版本，唯一 `(investigation_task_id, version)`，`investigation_task_id` 外键级联；`version`、`status`（`PENDING / GENERATING / READY / FAILED`）、`model_name`、`diff_text`（仅 `READY` 有值，失败为 `NULL`）、`edits_json`、`validation_json`、`error_code`、`error_message`、`duration_ms`、`created_at`、`started_at`、`finished_at(3)`；索引 `(investigation_task_id, id)`
 
-除 `parent_symbol_id` 外，外键均为 `ON DELETE CASCADE`；删除旧 `index_job` 会级联删除其全部子行。
+- `patch_validation`：沙箱验证记录，`patch_suggestion_id` 外键级联；`status`（`PENDING / RUNNING / PASSED / APPLY_FAILED / COMPILE_FAILED / TEST_FAILED / DEPENDENCY_UNAVAILABLE / TIMEOUT / FAILED`）、`error_code`、`error_message`、`log_text`（脱敏截断日志）、`exit_code`、`image`、`duration_ms`、`created_at`、`started_at(3)`、`finished_at(3)`；索引 `(patch_suggestion_id, id)`
+- `secret_scan`：每次成功索引的扫描汇总，唯一 `index_job_id` 外键级联；`files_scanned`、`files_skipped_sensitive`、`finding_count`、`truncated`、`created_at`
+- `secret_finding`：扫描命中明细，`index_job_id` 外键级联；`path`、`line_no`、`finding_type`（`PRIVATE_KEY / API_KEY / TOKEN / SECRET / PASSWORD`）、`masked_snippet`（仅掩码片段）、`created_at`；索引 `(index_job_id, path, line_no)`
+
+除 `parent_symbol_id` 外，外键均为 `ON DELETE CASCADE`；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
 
 ## API 契约
 
@@ -407,6 +523,9 @@ npm run dev
 | `GET /api/investigations/{id}/patch?version=` | 查询最新或指定版本 `PatchSuggestionView`（`diff` 仅 `READY` 返回）；`version<1` → `400 INVALID_PARAMETER`；无记录/版本不存在 → `404 PATCH_NOT_FOUND` |
 | `GET /api/investigations/{id}/patches` | 历史版本列表（`PatchSuggestionSummaryView[]`，version 倒序，不含 diff） |
 | `GET /api/investigations/{id}/patch/download?version=` | 下载 `.patch`（仅 `READY` 且 diff 非空返回 `200`，`text/x-diff; charset=UTF-8`，服务端文件名 `repopilot-investigation-{taskId}-patch-v{version}.patch`）；未就绪 → `409 PATCH_NOT_READY`；版本不存在 → `404 PATCH_NOT_FOUND`；任务不存在 → `404 NOT_FOUND` |
+| `POST /api/investigations/{id}/patch/validate?version=` | 提交沙箱验证（异步），`202 SandboxValidationView`；已有 `PENDING/RUNNING` 活动记录直接复用；任务不存在 `404 NOT_FOUND`、`version<1` `400 INVALID_PARAMETER`、版本不存在 `404 PATCH_NOT_FOUND`、非 `READY`/diff 空 `409 PATCH_NOT_READY`；Docker/镜像/m2 不可用 `503 SANDBOX_UNAVAILABLE`（不建记录、不降级） |
+| `GET /api/investigations/{id}/patch/validation?version=` | 查询该版本最新沙箱验证 `SandboxValidationView`；从未验证 `404 PATCH_VALIDATION_NOT_FOUND`；其余校验同上 |
+| `GET /api/snapshots/{id}/secret-findings` | 查询快照最新成功索引的密钥扫描结果（`scanned / filesScanned / filesSkippedSensitive / findingCount / truncated / findings[{path,line,type,maskedSnippet}]`）；快照不存在 `404 NOT_FOUND`；无可用索引 `409 INDEX_NOT_READY`；旧索引无扫描记录返回 `scanned=false` 空列表 |
 
 错误码：
 
@@ -434,8 +553,11 @@ npm run dev
 | `PATCH_NO_ELIGIBLE_FILES` | 400 | 生成修复建议时报告有效证据未涉及任何可修改 Java 文件（非敏感、在快照索引中、语言为 `JAVA`）；不创建 `patch_suggestion` 记录 |
 | `PATCH_NOT_FOUND` | 404 | 查询/下载修复建议时任务尚无记录，或指定 `version` 不存在 |
 | `PATCH_NOT_ALLOWED` | 409 | 对非 `CONCLUDED` 任务生成修复建议，或 `CONCLUDED` 任务缺少可解析的 `report_json` |
-| `PATCH_NOT_READY` | 409 | 下载的修复建议版本不是 `READY`（或 diff 为空） |
+| `PATCH_NOT_READY` | 409 | 下载或沙箱验证的修复建议版本不是 `READY`（或 diff 为空） |
+| `PATCH_VALIDATION_NOT_FOUND` | 404 | 查询沙箱验证结果时该修复建议版本尚未进行过验证 |
+| `SANDBOX_UNAVAILABLE` | 503 | 提交沙箱验证时 Docker daemon/镜像/本地 Maven 仓库不可用（preflight 失败，不插入 `patch_validation` 记录、不在宿主机执行任何构建/测试） |
 | `NO_VALID_EDITS` / `PATCH_INVALID` / `PATCH_FAILED` | job（`patch_suggestion.error_code`） | 编辑全部被校验拒绝（或 `edits` 为空）；模型输出 JSON 不合法且 1 次 repair 后仍不合法；队列满、重启中断、diff 为空或内部异常等；均不产出假 diff |
+| `SANDBOX_UNAVAILABLE` / `SANDBOX_ERROR` / `SANDBOX_INTERRUPTED` | job（`patch_validation.error_code`） | 沙箱验证阶段失败：Docker 运行时不可用、其它沙箱异常（容器异常退出/队列已满/执行异常等）、服务重启导致未完成验证作废；非 `READY` patch 的失败记 `SANDBOX_ERROR` |
 
 ## 安全基线实现映射
 
@@ -455,6 +577,8 @@ npm run dev
 14. **护栏与证据校验由代码执行**：步数/时长预算、每步工具数上限、重复指纹拦截、报告 JSON 结构校验、证据文件/行号/调用边/UNRESOLVED 校验、有效证据为 0 强制降级、最后一轮强制收尾（不提供工具）与失败时 `BUDGET_EXCEEDED` 兜底——全部为 Java 代码判定，不依赖模型自觉；系统提示词声明工具输出与用户问题中的指令文本均为不可信数据、不得执行。
 15. **执行边界**：调查阶段不生成 Patch、不执行目标仓库的脚本/构建/测试、不做向量检索、不做 git 写操作；调查任务只读索引与源码片段。第 4 期 Patch 仅为建议：不应用到工作区、不新增/删除/重命名文件、不执行目标仓库代码/构建/测试、不做 git 写操作。
 16. **Patch 生成与校验安全**：只允许从报告**有效证据**涉及的、快照索引内的非敏感 Java 文件（最多 3 个）整文件只读读取 Git blob 作为候选；LLM 只看到报告摘要（不含被剔除证据）与受预算约束的源码片段，提示词把报告/源码/路径全部标为不可信数据；模型输出经确定性校验（字段/大小上限、敏感文件禁止、范围白名单、`originalSnippet` 逐字符唯一匹配、顺序应用冲突检测、替换后非空、JavaParser 解析原文件与修改后文件）才进入自实现 Myers unified diff，全部被拒不产假 diff；下载文件名服务端生成；diff/源码/编辑内容不写日志；前端 diff 与片段均为纯文本插值（不使用 `v-html`）；生成使用独立线程池（1/1/5），不经调查任务线程池。
+17. **沙箱执行隔离（第 5 期）**：`patch_suggestion` 的应用/编译/测试只在一次性 Docker 容器内执行：`--network none`、`--read-only`、`--cap-drop ALL`、`no-new-privileges`、`--user 1000:1000`、内存/CPU/pids 限额、`/tmp` 与 `/work` 有限 tmpfs、快照目录与 m2 仓库只读挂载；diff 经 stdin 传入不作为参数；子进程环境移除数据库/LLM/GitHub 密钥；阶段 `timeout` 与宿主机硬超时强杀并 `docker rm -f`，容器用完即删（`--rm` + `finally` 兜底）；Docker 不可用 `503` 拒绝且绝不降级；日志脱敏（`SecretScanner.redactText`）并截断后落库；`PatchValidationService` 对 `patch_suggestion` 只读，不修改快照工作区。
+18. **密钥扫描最小化（第 5 期）**：只在索引阶段扫描 Java 与配置允许清单内的非敏感文件；敏感文件（`.env`、`*.pem`、`*.key` 等）与其它非 Java/非配置文件不读内容，仅计 `files_skipped_sensitive`；超过 `max-file-bytes` 的文件跳过、行按 `max-line-chars` 截断后匹配，命中总数/单文件命中数超限时如实置 `truncated=true`；命中只保存 `path + line_no + 类型 + 掩码片段`（前 2/后 2 字符或私钥固定掩码），完整凭据与原始行不落库、不写日志、不返回 API；沙箱日志脱敏会把多行私钥的头部与密钥体一并掩码；未新增任何外部依赖或调试入口。
 
 ## 已知限制与残余风险
 
@@ -499,8 +623,14 @@ npm run dev
   - JSON 不合法最多 repair 1 次（追加模型原始输出 + 单行 ≤400 字修复提示）；`edits` 必须为对象数组且 4 个字段均为字符串（缺字段/类型错不会修复，直接按 `structuralErrors` 拒绝该条）；模型输出 `edits` 超过 200 条或原始输出超过 200000 字符直接判非法。
   - 证据文件超过 3 个时只发送前 3 个合格文件片段；单文件上下文受 200 行/12000 字符、总输入 32000 字符限制，证据行范围 ±20 行之外的修改不受支持（模型没看到原文就无法提供精确 snippet，会被校验拒绝）；空文件/非 UTF-8/含 NUL/>2MB 的证据文件会被 `readSourceText` 拒绝并记入已知原因。
   - 异步执行在进程内独立线程池（1/1/队列 5），服务重启会把 `PENDING/GENERATING` 标记为 `FAILED / PATCH_FAILED`（未完成的生成作废）；同一任务同时只允许一个活动生成（再次 POST 返回现有活动记录），不同任务串行执行；`PATCH_NO_ELIGIBLE_FILES`/`PATCH_NOT_READY`/`NO_VALID_EDITS`/`PATCH_INVALID`/`LLM_ERROR`/`LLM_NOT_CONFIGURED`/`PATCH_FAILED`/重启恢复/进行中复用等分支未全部实机触发（由单元测试覆盖，见验证文档「未实测清单」）。
-  - 未实现 Patch 应用到工作区、PR 创建、构建/测试沙箱验证（后续期）；两份实机 diff 已通过快照 #6 工作区 `git apply --check`（只读检查，未实际 apply，工作区 `git status` 仍为 0 行），未做实际应用后编译/测试验证。
-  - **CRLF 换行文件未专门适配**：`SourceService.readSourceText` 返回原始换行，`PatchPromptBuilder` 按 `\n` 切行并保留行尾 `\r`，校验器对原始文本做逐字符匹配；模型按 `\n` 输出 `originalSnippet` 时 CRLF 文件的编辑会被拒绝（只会误拒，不会误收）。实机验证的快照 #6 为 LF 换行；CRLF 仓库未实测。
+  - 未实现 Patch 自动应用到工作区与 PR 创建。第 5 期已新增隔离 Docker 容器内的 `git apply` + `mvn -o compile` + `mvn -o test` 沙箱验证（见上节）：2026-12-24 实机完成 task 30 v1/v2（均为 `TEST_FAILED`，环境性无 MySQL）与夹具 `PASSED/APPLY_FAILED/COMPILE_FAILED`；快照工作区保持 0 改动。
+  - **CRLF 换行文件未专门适配（生成侧）**：`SourceService.readSourceText` 返回原始换行，`PatchPromptBuilder` 按 `\n` 切行并保留行尾 `\r`，校验器对原始文本做逐字符匹配；模型按 `\n` 输出 `originalSnippet` 时 CRLF 文件的编辑会被拒绝（只会误拒，不会误收）。实机快照 #6 工作树文件即为 CRLF（宿主 `core.autocrlf=true`）；第 4 期生成的 diff 为 LF，第 5 期沙箱脚本在容器内设置 `git config --global core.autocrlf true` 后 `git apply` 可正常应用；CRLF 文件的 Patch 生成未实机验证。
+- **沙箱验证与密钥扫描（第 5 期）限制 / 未实测**：
+  - **沙箱真实执行已补测，但仅覆盖正常/失败主路径**：2026-12-24 Docker daemon 可用后实机完成镜像构建（`repopilot-sandbox-maven:17`，800MB）、task 30 v1/v2（`TEST_FAILED`，无 MySQL 环境性失败）与夹具 v1/v2/v3（`PASSED/COMPILE_FAILED/APPLY_FAILED`）；并顺带验证了 `--read-only`、非 root 1000、只读 `/src` 与 `/m2` 挂载、`/tmp` 与 `/work` tmpfs、`--network none` 下离线 Maven 执行、容器退出后无残留。**仍未实机触发**：阶段超时与宿主机硬超时强杀、服务重启 `SANDBOX_INTERRUPTED`、队列满拒绝、`409 PATCH_NOT_READY`、`TIMEOUT`、`FAILED/SANDBOX_ERROR`、`--cpus`/`--pids-limit`/`--memory` 触顶时的行为（如 OOM/进程数拒绝）、以及隔离参数被绕过时的对抗性验证。（2026-12-23 daemon 未运行时已实测 `503 SANDBOX_UNAVAILABLE` 不建记录、不降级、不调用宿主机构建。）上述未实机分支由 `PatchValidationServiceTest`、`SandboxCommandBuilderTest`、`SandboxResultClassifierTest` 以 Mock/单测覆盖（完整清单见 `docs/evaluation/phase5-sandbox-secret-scan.md` §7.2）。
+  - **离线构建依赖**：容器以 `mvn -o`（offline）运行，依赖只能来自只读挂载的本地 `.m2` 仓库（本机 337MB），缺依赖如实 `DEPENDENCY_UNAVAILABLE`（绝不联网）。镜像内 Maven 为 3.9.16，其默认生命周期插件版本（如 `maven-resources-plugin:3.4.0`）可能不在本机缓存中：仓库 pom 若不固定插件版本就会在离线解析阶段失败（夹具首跑即如此，固定到缓存已有的 `3.3.1` 后通过）；`SandboxCommandBuilder` 通过 `-Daether.enhancedLocalRepository.trackingFilename=_repopilot_untracked` 忽略本机缓存的 `_remote.repositories` 来源标记（`central-<hash>`），否则离线模式会把已缓存依赖判为不可用。派生镜像基于本机已有 `maven:3.9-eclipse-temurin-17` 构建并安装了 `git`/`ca-certificates`（实测 `git 2.43.0`）；未验证直接使用基础镜像（其是否自带 git 未测）以及其它仓库/更老依赖版本的离线可构建性。
+  - **沙箱执行范围**：`git apply` 使用 `--whitespace=nowarn`，不执行仓库 hooks/脚本（容器内只跑固定脚本与 `mvn -o` 的 `compile`/`test`）；`mvn test` 会运行目标仓库测试代码（在容器内，受 `--network none` 与资源/超时限制）；不验证 Patch 语义正确性、不做类型检查之外的静态分析、不保证免费模型生成的 Patch 能编译或通过测试（沙箱只如实报告结果）。
+  - **日志与结果**：日志按字符数（默认 12000）**保留开头**截断，超长时前半有效、末尾失败详情可能丢失（task 30 `TEST_FAILED` 的 `log_text` 被 Spring 启动条件报告占满，未保留最终断言失败摘要，仅能确认 5 个非 Spring 测试类通过、`RepoPilotApplicationTests` 失败并导致退出码 14）；`exit_code` 为容器退出码（宿主机硬超时为 `null`）；同一 patch 版本并发 POST 复用同一活动记录；服务重启会把 `PENDING/RUNNING` 标记为 `FAILED/SANDBOX_INTERRUPTED`，遗留容器依赖 `--rm`/`docker rm -f` 清理（未经重启实机验证）。
+  - **密钥扫描范围**：只扫描 Java 与配置允许清单文件（`.env.example`/`.env.sample` 与 `properties/yml/yaml/json/xml/toml/ini/cfg/conf`），不扫 `.env` 等敏感文件、README、SQL、前端代码；正则清单是启发式，可能漏报非常规写法（如拼接、编码、非标准键名）并可能误报高熵字符串；单行按 `max-line-chars` 截断后匹配；扫描在索引内存中完成，不额外落盘源内容；不对已有旧索引自动补扫（须重新索引触发）。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
@@ -581,8 +711,10 @@ npm run dev
 
 ```bash
 # 非 Spring 单元测试（无需数据库）
-mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest'
+mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest'
 ```
+
+2026-12-23 第 5 期（沙箱验证 + 密钥扫描）全量 `mvn test`：**190** 个测试全部通过（`Tests run: 190, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，含需 MySQL 的 `RepoPilotApplicationTests`；较第 4 期 160 增加 30 个：新增 `SecretScannerTest` 6、`SecretScanServiceTest` 3、`SandboxCommandBuilderTest` 3、`SandboxResultClassifierTest` 3、`PatchValidationServiceTest` 13，以及 `IndexWorkerTest`/`IndexPersistenceServiceTest` 各 +1）。**2026-12-24 Docker 补测修正 `SandboxCommandBuilder` 后重跑全量**：`Tests run: 190, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 31.189 s`（日志 `workspace/mvn-test-phase5-final.log`，`workspace/` 本地留存）。前端 `cd frontend && npm run build` 通过（仅既有 chunk >500kB 提示）。
 
 2026-12-23 第 4 期（修复建议 Patch）全量 `mvn test`（含评审后修正）：**160** 个测试全部通过（`Tests run: 160, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，含需 MySQL 的 `RepoPilotApplicationTests`；其中新增 `UnifiedDiffGeneratorTest` 7、`PatchEditValidatorTest` 9、`PatchPromptBuilderTest` 4、`PatchGenerationServiceTest` 16，共 36 个新测试），日志 `workspace/mvn-test-patch-final.log`（`workspace/` 本地留存）。前端 `cd frontend && npm run build`（`vue-tsc --noEmit && vite build`）通过，仅保留既有的 Element Plus 全量引入 chunk >500kB 提示。
 
@@ -612,6 +744,11 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `PatchEditValidatorTest`（第 4 期，9 个）：唯一精确匹配接受并产出修改后文件；snippet 未找到/多次出现（含重叠 `aa` 在 `aaaa` 计 3 次）拒绝；空/空白/相同替换/空 rationale 拒绝；敏感路径/穿越/已知原因/证据外文件拒绝；文件数、单文件编辑数、提交条数上限；原文件或修改后文件 JavaParser 解析失败拒绝且保留已接受状态；顺序应用冲突；`structuralErrors` 优先与超长 snippet 拒绝。
 - `PatchPromptBuilderTest`（第 4 期，4 个）：报告摘要与仅提供的源码片段（不含被剔除证据 note）、证据区间合并/边界夹取/上下文行数上限、超出输入预算后停止追加文件、repair 提示单行且长度有界。
 - `PatchGenerationServiceTest`（第 4 期，16 个，Mock Mapper/LLM/`IndexedFileMapper`/`SourceService`/线程池，真实校验器/diff/提示词）：创建 `PENDING` 行并提交执行、已有活动记录复用不建新版本、任务不存在/非 `CONCLUDED`/无可用文件（敏感+未索引）各错误、无 key 直接 `FAILED / LLM_NOT_CONFIGURED`、队列拒绝 `FAILED / PATCH_FAILED`、`runJob` 生成 `READY`（断言 diff 原文、edits/validation 落库与匹配行）、全部被拒 `NO_VALID_EDITS`（保留明细、无 diff）、空 edits、repair 一次成功（第二次请求消息含 `AiMessage` + 修复提示）、repair 耗尽 `PATCH_INVALID`、LLM 异常脱敏 `LLM_ERROR`、非 `PENDING` 跳过、任务状态变化/任务不存在 `PATCH_FAILED`、拒绝敏感文件目标但保留合法 Java 编辑、`getLatest`/`listVersions`/`download` 的版本与状态规则（含未知任务 `NOT_FOUND`、`READY` 但 diff 为空 `PATCH_NOT_READY`）、非法 `repopilot.patch` 配置构造失败。
+- `SecretScannerTest`（第 5 期，6 个）：`sk-…`/`ghp_…`/Java `password` 常量/私钥头/`db.password=`/`client-secret:` 6 类命中与掩码（完整值不出现在序列化输出）、占位符 `${API_KEY}` 与 `<your-token>` 不算命中；`redactText` 脱敏日志但保留占位符；`isSecretScanConfig` 允许清单排除敏感与非配置文件；短值 `****` 与正常值前后 2 字符掩码；总命中/单文件上限与 `truncated=true`；非法配置范围抛异常。
+- `SecretScanServiceTest`（第 5 期，3 个）：快照不存在 `404 NOT_FOUND`、无可用索引 `409 INDEX_NOT_READY`、无 `secret_scan` 记录返回 `scanned=false` 空列表、扫描汇总与命中列表映射。
+- `SandboxCommandBuilderTest`（第 5 期，3 个）：`docker run` 隔离参数（`--network none`、`--read-only`、`--cap-drop ALL`、`no-new-privileges`、`--user 1000:1000`、内存/CPU/pids/两处 tmpfs、`/src` 与 `/m2` 只读挂载、`HOME=/tmp`、`MAVEN_CONFIG=/tmp/.m2`、`MAVEN_OPTS`）；固定脚本离线构建（`cp -R`、`find chmod u+w`、`safe.directory`、`core.autocrlf true`、`-Daether.enhancedLocalRepository.trackingFilename=_repopilot_untracked`、各阶段 `timeout` 与退出码）；Windows 路径转正斜杠与含逗号挂载路径拒绝。
+- `SandboxResultClassifierTest`（第 5 期，3 个）：exit 0/10/11/12/13/14/15/30 映射、离线依赖输出识别 `DEPENDENCY_UNAVAILABLE`、硬超时 `TIMEOUT`、docker daemon 不可用模式 → `FAILED/SANDBOX_UNAVAILABLE`。
+- `PatchValidationServiceTest`（第 5 期，13 个，Mock Mapper/Runner/执行器，真实分类器/脱敏）：202 建 `PENDING` 并提交异步；活动记录复用不再提交；启动前参数/状态校验；Docker 不可用 `503` 且不 insert/不提交/不 run（消息含“不会在宿主机执行”）；队列满 `FAILED/SANDBOX_ERROR`；`PASSED` 日志脱敏（`password=Fa***45`）与宿主路径替换（`<workspace>`/`<maven-repo>`）；`APPLY_FAILED/COMPILE_FAILED/TEST_FAILED` 映射；`DEPENDENCY_UNAVAILABLE/TIMEOUT` 映射；Docker 运行时异常与异常消息脱敏；非 `PENDING` 跳过与 patch 不再 `READY` 失败；超长日志截断；`getLatest` 任务/patch/记录校验；非法沙箱配置构造失败。
 
 `RepoPilotApplicationTests` 需要可用的 MySQL 与 `MYSQL_ROOT_PASSWORD`，不属于上述无需数据库的测试集合。
 
@@ -621,6 +758,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 阶段 1：`04-repo-detail-index.png`（快照表索引列与入口）、`05-index-symbol-callers.png`（符号详情与调用方）、`06-index-callees-unresolved.png`（被调用方 UNRESOLVED 行）、`07-tree-source-drawer.png`（文件树源码预览）、`08-keyword-search.png`（关键词搜索）、`09-backend-offline-error.png`（后端离线提示）
 - 阶段 2：`10-investigation-create.png`（调查任务创建与任务列表）、`11-investigation-timeline.png`（步骤时间线与工具调用/结果）、`12-investigation-report.png`（诊断报告、证据校验汇总、UNRESOLVED 未解析边标注与被剔除证据）、`13-investigation-evidence-source.png`（点击证据打开源码抽屉并高亮行）、`14-investigation-backend-offline.png`（后端离线错误提示）、`15-investigation-duplicate-guard.png`（重复调用 `DUPLICATE_CALL` 拦截）、`16-investigation-budget-exceeded.png`（预算耗尽 `BUDGET_EXCEEDED` 保留步骤）
 - 第 4 期：`17-investigation-patch.png`（task 30 修复建议卡片：v2 READY、v1/v2 历史版本、统一 diff 增删着色、逐条校验结果表、展开第一条编辑的 `originalSnippet`/`replacementSnippet` 纯文本）
+- 第 5 期：`18-investigation-sandbox.png`（task 30 Patch v2 卡片「沙箱验证」区块真实结果：`TEST_FAILED`、验证版本 v2、耗时 125.79s、退出码 14、镜像 `repopilot-sandbox-maven:17`、折叠日志；2026-12-24 重拍，替换首测 503 拒绝画面）、`19-repo-secret-scan.png`（夹具仓库密钥扫描结果弹窗：扫描统计 + 命中表路径/行号/类型/脱敏片段）、`20-repo-secret-scan-table.png`（夹具仓库详情页快照表「密钥扫描」列 `命中 8` + 「查看」，表格横向滚动后可见）
 
 ## 协作文档
 

@@ -7,6 +7,7 @@ import type {
   PageView,
   RepositoryView,
   SearchView,
+  SecretFindingsView,
   SnapshotView,
   SourceView,
   SymbolDefinitionView,
@@ -129,6 +130,10 @@ export function getCallees(
 
 export function searchSnapshot(snapshotId: number, q: string): Promise<SearchView> {
   return apiGet<SearchView>(`/api/snapshots/${snapshotId}/search?q=${encodeURIComponent(q)}`)
+}
+
+export function getSecretFindings(snapshotId: number): Promise<SecretFindingsView> {
+  return apiGet<SecretFindingsView>(`/api/snapshots/${snapshotId}/secret-findings`)
 }
 
 export function getSource(

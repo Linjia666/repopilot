@@ -32,10 +32,12 @@ public class IndexWorker {
     private final GitTreeInspector gitTreeInspector;
     private final JavaCodeAnalyzer javaCodeAnalyzer;
     private final IndexPersistenceService persistenceService;
+    private final SecretScanner secretScanner;
 
     public IndexWorker(AppProperties properties, SnapshotMapper snapshotMapper, IndexJobMapper indexJobMapper,
                        WorkspaceManager workspaceManager, GitTreeInspector gitTreeInspector,
-                       JavaCodeAnalyzer javaCodeAnalyzer, IndexPersistenceService persistenceService) {
+                       JavaCodeAnalyzer javaCodeAnalyzer, IndexPersistenceService persistenceService,
+                       SecretScanner secretScanner) {
         this.properties = properties;
         this.snapshotMapper = snapshotMapper;
         this.indexJobMapper = indexJobMapper;
@@ -43,6 +45,7 @@ public class IndexWorker {
         this.gitTreeInspector = gitTreeInspector;
         this.javaCodeAnalyzer = javaCodeAnalyzer;
         this.persistenceService = persistenceService;
+        this.secretScanner = secretScanner;
     }
 
     public void runJob(Long jobId) {
@@ -65,10 +68,17 @@ public class IndexWorker {
 
             List<IndexedFile> files = new ArrayList<>(entries.size());
             List<JavaCodeAnalyzer.SourceInput> javaInputs = new ArrayList<>();
+            List<SecretScanner.ScanFile> scanFiles = new ArrayList<>();
+            int skippedSensitiveEntries = 0;
             int processed = 0;
             int progressEvery = Math.max(10, entries.size() / 20);
             for (TreeEntry entry : entries) {
-                IndexedFile file = classifyAndRead(entry, workspaceDir, snapshot.getCommitSha(), javaInputs);
+                IndexedFile file = classifyAndRead(entry, workspaceDir, snapshot.getCommitSha(), javaInputs,
+                        scanFiles);
+                if (Boolean.TRUE.equals(entry.sensitive())) {
+                    skippedSensitiveEntries++;
+                }
+                collectConfigForScan(entry, workspaceDir, snapshot.getCommitSha(), scanFiles);
                 file.setIndexJobId(jobId);
                 files.add(file);
                 processed++;
@@ -76,6 +86,8 @@ public class IndexWorker {
                     indexJobMapper.updateProgress(jobId, processed);
                 }
             }
+            SecretScanner.ScanResult secretScan = secretScanner.scan(scanFiles, skippedSensitiveEntries,
+                    properties.getSecret());
 
             JavaCodeAnalyzer.AnalysisResult analysis = javaCodeAnalyzer.analyze(javaInputs);
             int parsed = 0;
@@ -102,12 +114,13 @@ public class IndexWorker {
             long durationMs = (System.nanoTime() - startedNanos) / 1_000_000L;
             persistenceService.switchIndex(jobId, snapshot.getId(), files, analysis.symbols(), analysis.calls(),
                     parsed, parseFailed, skipped, skippedSensitive, analysis.resolvedCount(),
-                    analysis.unresolvedCount(), durationMs, LocalDateTime.now());
+                    analysis.unresolvedCount(), durationMs, LocalDateTime.now(), secretScan);
             log.info("Index job {} succeeded for snapshot {}: total={}, parsed={}, parseFailed={}, skipped={}, "
-                            + "skippedSensitive={}, symbols={}, callEdges={}, resolved={}, unresolved={}, durationMs={}",
+                            + "skippedSensitive={}, symbols={}, callEdges={}, resolved={}, unresolved={}, "
+                            + "secretFindings={}, secretTruncated={}, durationMs={}",
                     jobId, snapshot.getId(), entries.size(), parsed, parseFailed, skipped, skippedSensitive,
                     analysis.symbols().size(), analysis.calls().size(), analysis.resolvedCount(),
-                    analysis.unresolvedCount(), durationMs);
+                    analysis.unresolvedCount(), secretScan.findings().size(), secretScan.truncated(), durationMs);
         } catch (BizException e) {
             fail(jobId, e.getMessage(), startedNanos);
         } catch (Exception e) {
@@ -118,7 +131,8 @@ public class IndexWorker {
     }
 
     private IndexedFile classifyAndRead(TreeEntry entry, Path workspaceDir, String commitSha,
-                                        List<JavaCodeAnalyzer.SourceInput> javaInputs) {
+                                        List<JavaCodeAnalyzer.SourceInput> javaInputs,
+                                        List<SecretScanner.ScanFile> scanFiles) {
         IndexedFile file = new IndexedFile();
         file.setPath(entry.path());
         file.setSizeBytes(entry.size() == null ? 0L : entry.size());
@@ -151,6 +165,7 @@ public class IndexWorker {
             // Provisional; JavaCodeAnalyzer's parse outcome decides PARSED vs PARSE_FAILED.
             file.setParseStatus("PARSED");
             javaInputs.add(new JavaCodeAnalyzer.SourceInput(entry.path(), content));
+            scanFiles.add(new SecretScanner.ScanFile(entry.path(), content));
         } catch (CharacterCodingException e) {
             file.setParseStatus("PARSE_FAILED");
             file.setParseError("文件不是有效的 UTF-8 文本");
@@ -162,6 +177,39 @@ public class IndexWorker {
             file.setParseError("读取 Git blob 失败：" + e.getClass().getSimpleName());
         }
         return file;
+    }
+
+    /**
+     * Reads non-sensitive configuration files only for content-level secret scanning. Non-Java
+     * indexed_file rows keep their metadata-only semantics (status SKIPPED, line_count null).
+     * Sensitive names and symlinks/submodules are never read.
+     */
+    private void collectConfigForScan(TreeEntry entry, Path workspaceDir, String commitSha,
+                                      List<SecretScanner.ScanFile> scanFiles) {
+        if (!"FILE".equals(entry.type()) || Boolean.TRUE.equals(entry.sensitive())) {
+            return;
+        }
+        String language = Languages.detect(entry.path());
+        if (Languages.JAVA.equals(language) || !SecretScanner.isSecretScanConfig(entry.path())) {
+            return;
+        }
+        long maxBytes = properties.getSecret().getMaxFileBytes();
+        if (entry.size() != null && entry.size() > maxBytes) {
+            return;
+        }
+        try {
+            byte[] bytes = gitTreeInspector.readBlob(workspaceDir, commitSha, entry.path());
+            if (bytes.length > maxBytes) {
+                return;
+            }
+            String content = TextLines.decodeUtf8(bytes);
+            if (TextLines.containsNul(content)) {
+                return;
+            }
+            scanFiles.add(new SecretScanner.ScanFile(entry.path(), content));
+        } catch (IOException | BizException e) {
+            // Config files that fail read/decode checks are simply not scanned.
+        }
     }
 
     private void ensureDiskSpace() {

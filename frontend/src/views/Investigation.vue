@@ -422,6 +422,17 @@
                 下载 .patch
               </el-button>
               <el-button
+                v-if="patch && patch.status === 'READY'"
+                type="warning"
+                size="small"
+                plain
+                :loading="sandboxSubmitting || sandboxActive"
+                :disabled="!hasPatchDiff || sandboxSubmitting || sandboxActive"
+                @click="handleValidatePatch"
+              >
+                {{ sandboxActive ? '沙箱验证中…' : '沙箱验证' }}
+              </el-button>
+              <el-button
                 type="primary"
                 size="small"
                 :loading="patchSubmitting"
@@ -435,7 +446,9 @@
         </template>
 
         <div class="hint-inline" style="margin-bottom: 10px">
-          Patch 仅为代码修改建议：不会应用到工作区，不会执行目标仓库代码、构建或测试。
+          Patch 仅为代码修改建议：不会应用到工作区，不会在宿主机执行目标仓库代码。只有点击「沙箱验证」后，才会在隔离
+          Docker 容器内（无网络、只读挂载快照、非 root、CPU/内存/进程限额）复制快照并应用 diff，离线执行编译与测试；
+          宿主机不直接运行 mvn/脚本，快照工作区不会被改动。
           生成基于诊断报告与证据涉及的 Java 文件片段；每条编辑经确定性校验（片段逐字符唯一匹配、JavaParser 语法解析）后才进入 unified diff。
         </div>
 
@@ -510,6 +523,53 @@
                 >{{ line.text }}</div>
               </div>
               <div v-else class="empty-hint">（无 diff 内容）</div>
+
+              <h3 class="report-h">沙箱验证</h3>
+              <el-alert
+                v-if="sandboxError"
+                :title="sandboxError"
+                type="error"
+                show-icon
+                :closable="false"
+                style="margin-bottom: 8px"
+              />
+              <div v-if="sandboxActive && sandboxValidation" class="patch-generating">
+                <el-tag :type="sandboxStatusTag(sandboxValidation.status)" size="small">
+                  {{ sandboxValidation.status }}
+                </el-tag>
+                <span style="margin-left: 8px">
+                  沙箱验证 #{{ sandboxValidation.id }}（v{{ sandboxValidation.patchVersion }}）在隔离 Docker
+                  容器内执行中，每秒自动刷新…
+                </span>
+              </div>
+              <template v-else-if="sandboxValidation">
+                <div class="patch-meta">
+                  <el-tag :type="sandboxStatusTag(sandboxValidation.status)" size="small">
+                    {{ sandboxValidation.status }}
+                  </el-tag>
+                  <span>验证版本 v{{ sandboxValidation.patchVersion }}</span>
+                  <span>耗时 {{ formatDuration(sandboxValidation.durationMs) }}</span>
+                  <span>退出码 {{ sandboxValidation.exitCode ?? '-' }}</span>
+                  <span v-if="sandboxValidation.errorCode">错误码 {{ sandboxValidation.errorCode }}</span>
+                  <span>
+                    镜像 <span class="mono">{{ sandboxValidation.image ?? '-' }}</span>
+                  </span>
+                  <span>完成时间 {{ sandboxValidation.finishedAt ?? '-' }}</span>
+                </div>
+                <div v-if="sandboxValidation.errorMessage" class="sandbox-message">
+                  {{ sandboxValidation.errorMessage }}
+                </div>
+                <div class="sandbox-log-head">
+                  <span class="hint-inline">执行日志（已脱敏、截断，纯文本）</span>
+                  <el-button size="small" text type="primary" @click="sandboxLogExpanded = !sandboxLogExpanded">
+                    {{ sandboxLogExpanded ? '收起日志' : '展开日志' }}
+                  </el-button>
+                </div>
+                <pre v-if="sandboxLogExpanded" class="sandbox-log mono">{{ sandboxValidation.logText ?? '（无日志输出）' }}</pre>
+              </template>
+              <div v-else class="empty-hint">
+                该版本尚未进行沙箱验证。点击右上角「沙箱验证」在隔离容器内应用 diff 并离线编译/测试。
+              </div>
             </template>
 
             <h3 class="report-h">
@@ -605,11 +665,14 @@ import {
   getInvestigation,
   getInvestigationSteps,
   getPatch,
+  getPatchValidation,
   listInvestigations,
   listPatches,
-  patchDownloadUrl
+  patchDownloadUrl,
+  validatePatch
 } from '../api/investigations'
 import { getSnapshotIndex } from '../api/repositories'
+import { ApiError } from '../api/http'
 import type {
   IndexJobView,
   InvestigationStepType,
@@ -618,7 +681,9 @@ import type {
   InvestigationTaskView,
   PatchSuggestionSummaryView,
   PatchSuggestionView,
-  PatchValidationItem
+  PatchValidationItem,
+  SandboxValidationStatus,
+  SandboxValidationView
 } from '../api/types'
 import { errorText, formatDuration, statusType } from '../utils/format'
 import SourceViewer from '../components/SourceViewer.vue'
@@ -662,12 +727,26 @@ const viewingVersion = ref<number | null>(null)
 const expandedEdits = ref<Record<number, boolean>>({})
 let patchPollTimer: number | null = null
 
+const sandboxValidation = ref<SandboxValidationView | null>(null)
+const sandboxSubmitting = ref(false)
+const sandboxPolling = ref(false)
+const sandboxError = ref('')
+const sandboxLogExpanded = ref(false)
+let sandboxPollTimer: number | null = null
+
 interface DiffLine {
   text: string
   kind: 'file' | 'hunk' | 'add' | 'del' | 'ctx'
 }
 
 const patchActive = computed(() => patch.value !== null && isPatchActive(patch.value.status))
+const hasPatchDiff = computed(() => {
+  const diff = patch.value?.diff
+  return typeof diff === 'string' && diff.trim().length > 0
+})
+const sandboxActive = computed(
+  () => sandboxValidation.value !== null && isSandboxActive(sandboxValidation.value.status)
+)
 
 const diffLines = computed<DiffLine[]>(() => {
   const diff = patch.value?.diff
@@ -698,6 +777,27 @@ function isActive(status: string | null | undefined): boolean {
 
 function isPatchActive(status: string | null | undefined): boolean {
   return status === 'PENDING' || status === 'GENERATING'
+}
+
+function isSandboxActive(status: string | null | undefined): boolean {
+  return status === 'PENDING' || status === 'RUNNING'
+}
+
+function sandboxStatusTag(status: SandboxValidationStatus): 'success' | 'danger' | 'warning' | 'info' {
+  switch (status) {
+    case 'PASSED':
+      return 'success'
+    case 'APPLY_FAILED':
+    case 'COMPILE_FAILED':
+    case 'TEST_FAILED':
+    case 'FAILED':
+      return 'danger'
+    case 'DEPENDENCY_UNAVAILABLE':
+    case 'TIMEOUT':
+      return 'warning'
+    default:
+      return 'info'
+  }
 }
 
 function patchStatusTag(status: string): 'success' | 'danger' | 'warning' | 'info' {
@@ -831,6 +931,12 @@ async function selectTask(taskId: number) {
   patchPolling.value = false
   viewingVersion.value = null
   expandedEdits.value = {}
+  stopSandboxPolling()
+  sandboxValidation.value = null
+  sandboxSubmitting.value = false
+  sandboxPolling.value = false
+  sandboxError.value = ''
+  sandboxLogExpanded.value = false
   try {
     const detail = await getInvestigation(taskId)
     if (selectedTaskId.value !== taskId) {
@@ -870,6 +976,7 @@ async function loadPatchState(taskId: number) {
     if (versions.length === 0) {
       patch.value = null
       stopPatchPolling()
+      clearSandboxState()
       return
     }
     const latest = await getPatch(taskId)
@@ -879,9 +986,15 @@ async function loadPatchState(taskId: number) {
     patch.value = latest
     expandedEdits.value = {}
     if (isPatchActive(latest.status)) {
+      clearSandboxState()
       startPatchPolling()
     } else {
       stopPatchPolling()
+      if (latest.status === 'READY') {
+        await loadSandboxState(taskId, latest.version)
+      } else {
+        clearSandboxState()
+      }
     }
   } catch (e) {
     if (selectedTaskId.value === taskId) {
@@ -917,6 +1030,7 @@ async function handleGeneratePatch() {
     }
     viewingVersion.value = null
     expandedEdits.value = {}
+    clearSandboxState()
     patch.value = generated
     try {
       const versions = await listPatches(taskId)
@@ -930,6 +1044,9 @@ async function handleGeneratePatch() {
       startPatchPolling()
     } else {
       stopPatchPolling()
+      if (generated.status === 'READY') {
+        await loadSandboxState(taskId, generated.version)
+      }
       if (generated.status === 'FAILED') {
         ElMessage.error(`修复建议生成失败：${generated.errorCode ?? ''} - ${generated.errorMessage ?? ''}`)
       }
@@ -959,6 +1076,11 @@ async function selectPatchVersion(version: number) {
     expandedEdits.value = {}
     const latestVersion = patchVersions.value.length > 0 ? patchVersions.value[0].version : null
     viewingVersion.value = latestVersion === version ? null : version
+    if (view.status === 'READY') {
+      await loadSandboxState(taskId, view.version)
+    } else {
+      clearSandboxState()
+    }
   } catch (e) {
     if (selectedTaskId.value === taskId) {
       patchError.value = `加载修复建议版本失败：${errorText(e)}`
@@ -1005,6 +1127,7 @@ async function pollPatchOnce() {
       if (viewingVersion.value === null) {
         if (latest.status === 'READY') {
           ElMessage.success(`修复建议 v${latest.version} 已生成`)
+          await loadSandboxState(taskId, latest.version)
         } else if (latest.status === 'FAILED') {
           ElMessage.error(`修复建议生成失败：${latest.errorCode ?? ''} - ${latest.errorMessage ?? ''}`)
         }
@@ -1030,6 +1153,122 @@ function downloadPatch() {
   document.body.appendChild(link)
   link.click()
   link.remove()
+}
+
+function clearSandboxState() {
+  stopSandboxPolling()
+  sandboxValidation.value = null
+  sandboxSubmitting.value = false
+  sandboxPolling.value = false
+  sandboxError.value = ''
+  sandboxLogExpanded.value = false
+}
+
+async function loadSandboxState(taskId: number, version: number) {
+  stopSandboxPolling()
+  sandboxValidation.value = null
+  sandboxError.value = ''
+  sandboxLogExpanded.value = false
+  sandboxPolling.value = false
+  try {
+    const view = await getPatchValidation(taskId, version)
+    if (selectedTaskId.value !== taskId || patch.value?.version !== version) {
+      return
+    }
+    sandboxValidation.value = view
+    if (isSandboxActive(view.status)) {
+      startSandboxPolling()
+    }
+  } catch (e) {
+    if (selectedTaskId.value !== taskId || patch.value?.version !== version) {
+      return
+    }
+    if (e instanceof ApiError && e.code === 'PATCH_VALIDATION_NOT_FOUND') {
+      sandboxValidation.value = null
+      return
+    }
+    sandboxValidation.value = null
+    sandboxError.value = `加载沙箱验证结果失败：${errorText(e)}`
+  }
+}
+
+async function handleValidatePatch() {
+  const taskId = selectedTaskId.value
+  const current = patch.value
+  if (taskId === null || !current || current.status !== 'READY' || !hasPatchDiff.value || sandboxSubmitting.value) {
+    return
+  }
+  sandboxSubmitting.value = true
+  sandboxError.value = ''
+  try {
+    const created = await validatePatch(taskId, current.version)
+    if (selectedTaskId.value !== taskId || patch.value?.version !== current.version) {
+      return
+    }
+    sandboxValidation.value = created
+    sandboxLogExpanded.value = false
+    if (isSandboxActive(created.status)) {
+      startSandboxPolling()
+    }
+  } catch (e) {
+    if (selectedTaskId.value !== taskId) {
+      return
+    }
+    if (e instanceof ApiError && e.code === 'SANDBOX_UNAVAILABLE') {
+      sandboxError.value = e.message
+      ElMessage.error(e.message)
+    } else {
+      sandboxError.value = `提交沙箱验证失败：${errorText(e)}`
+      ElMessage.error(sandboxError.value)
+    }
+  } finally {
+    sandboxSubmitting.value = false
+  }
+}
+
+function startSandboxPolling() {
+  stopSandboxPolling()
+  sandboxPollTimer = window.setInterval(() => {
+    void pollSandboxOnce()
+  }, 1000)
+}
+
+function stopSandboxPolling() {
+  if (sandboxPollTimer !== null) {
+    window.clearInterval(sandboxPollTimer)
+    sandboxPollTimer = null
+  }
+}
+
+async function pollSandboxOnce() {
+  const taskId = selectedTaskId.value
+  const version = patch.value?.version
+  if (taskId === null || version === undefined || sandboxPolling.value) {
+    return
+  }
+  sandboxPolling.value = true
+  try {
+    const view = await getPatchValidation(taskId, version)
+    if (selectedTaskId.value !== taskId || patch.value?.version !== version) {
+      return
+    }
+    sandboxValidation.value = view
+    sandboxError.value = ''
+    if (!isSandboxActive(view.status)) {
+      stopSandboxPolling()
+      if (view.status === 'PASSED') {
+        ElMessage.success(`沙箱验证通过（v${view.patchVersion}）`)
+      } else {
+        ElMessage.warning(`沙箱验证结束：${view.status}`)
+      }
+    }
+  } catch (e) {
+    if (selectedTaskId.value === taskId && patch.value?.version === version) {
+      sandboxError.value = `轮询沙箱验证失败：${errorText(e)}`
+    }
+  } finally {
+    sandboxPolling.value = false
+  }
 }
 
 function mergeSteps(current: InvestigationStepView[], incoming: InvestigationStepView[]): InvestigationStepView[] {
@@ -1234,6 +1473,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopPolling()
   stopPatchPolling()
+  stopSandboxPolling()
 })
 </script>
 
@@ -1523,6 +1763,35 @@ onBeforeUnmount(() => {
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 220px;
+  overflow: auto;
+}
+
+.sandbox-message {
+  font-size: 13px;
+  color: #606266;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sandbox-log-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.sandbox-log {
+  margin: 0 0 12px;
+  padding: 10px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 360px;
   overflow: auto;
 }
 

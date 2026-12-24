@@ -3,6 +3,7 @@ package com.lin.repopilot.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -17,9 +18,13 @@ import com.lin.repopilot.mapper.CallEdgeMapper;
 import com.lin.repopilot.mapper.CodeSymbolMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
+import com.lin.repopilot.mapper.SecretFindingMapper;
+import com.lin.repopilot.mapper.SecretScanMapper;
 import com.lin.repopilot.model.entity.CallEdge;
 import com.lin.repopilot.model.entity.CodeSymbol;
 import com.lin.repopilot.model.entity.IndexedFile;
+import com.lin.repopilot.model.entity.SecretFinding;
+import com.lin.repopilot.model.entity.SecretScan;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +39,8 @@ class IndexPersistenceServiceTest {
     private IndexedFileMapper indexedFileMapper;
     private CodeSymbolMapper codeSymbolMapper;
     private CallEdgeMapper callEdgeMapper;
+    private SecretScanMapper secretScanMapper;
+    private SecretFindingMapper secretFindingMapper;
     private IndexPersistenceService service;
 
     @BeforeEach
@@ -42,7 +49,10 @@ class IndexPersistenceServiceTest {
         indexedFileMapper = mock(IndexedFileMapper.class);
         codeSymbolMapper = mock(CodeSymbolMapper.class);
         callEdgeMapper = mock(CallEdgeMapper.class);
-        service = new IndexPersistenceService(indexJobMapper, indexedFileMapper, codeSymbolMapper, callEdgeMapper);
+        secretScanMapper = mock(SecretScanMapper.class);
+        secretFindingMapper = mock(SecretFindingMapper.class);
+        service = new IndexPersistenceService(indexJobMapper, indexedFileMapper, codeSymbolMapper, callEdgeMapper,
+                secretScanMapper, secretFindingMapper);
     }
 
     @Test
@@ -75,7 +85,8 @@ class IndexPersistenceServiceTest {
                 new JavaCodeAnalyzer.CallDraft("src/A.java", 1, "println", 6, null));
         LocalDateTime finishedAt = LocalDateTime.of(2026, 1, 2, 3, 4, 5);
 
-        service.switchIndex(7L, 3L, files, symbols, calls, 1, 0, 1, 0, 1, 1, 987L, finishedAt);
+        service.switchIndex(7L, 3L, files, symbols, calls, 1, 0, 1, 0, 1, 1, 987L, finishedAt,
+                SecretScanner.ScanResult.empty(0));
 
         verify(indexedFileMapper).batchInsert(files);
         assertEquals(3, insertedSymbols.size());
@@ -119,7 +130,8 @@ class IndexPersistenceServiceTest {
                 anyInt(), anyInt(), anyLong(), any(LocalDateTime.class))).thenReturn(0);
 
         assertThrows(IllegalStateException.class, () -> service.switchIndex(
-                7L, 3L, files, List.of(), List.of(), 1, 0, 0, 0, 0, 0, 10L, LocalDateTime.now()));
+                7L, 3L, files, List.of(), List.of(), 1, 0, 0, 0, 0, 0, 10L, LocalDateTime.now(),
+                SecretScanner.ScanResult.empty(0)));
 
         verify(indexJobMapper, never()).deleteOtherSuccess(anyLong(), anyLong());
     }
@@ -134,9 +146,45 @@ class IndexPersistenceServiceTest {
 
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> service.switchIndex(
                 7L, 3L, List.of(indexedFile("src/A.java", 10L)), symbols, List.of(),
-                1, 0, 0, 0, 0, 0, 10L, LocalDateTime.now()));
+                1, 0, 0, 0, 0, 0, 10L, LocalDateTime.now(), SecretScanner.ScanResult.empty(0)));
         assertEquals("索引文件记录缺失：src/Missing.java", error.getMessage());
         verify(indexJobMapper, never()).deleteOtherSuccess(anyLong(), anyLong());
+    }
+
+    @Test
+    void persistsSecretScanSummaryAndMaskedFindings() {
+        List<IndexedFile> files = List.of(indexedFile("src/A.java", 10L));
+        when(indexedFileMapper.findByIndexJobId(7L)).thenReturn(files);
+        when(indexJobMapper.markSuccess(anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                anyInt(), anyInt(), anyLong(), any(LocalDateTime.class))).thenReturn(1);
+        List<SecretFinding> inserted = new ArrayList<>();
+        when(secretFindingMapper.batchInsert(anyList())).thenAnswer(invocation -> {
+            inserted.addAll(invocation.getArgument(0));
+            return inserted.size();
+        });
+        SecretScanner.ScanResult scan = new SecretScanner.ScanResult(List.of(
+                new SecretScanner.Finding("src/A.java", 3, "PASSWORD", "Fa***23"),
+                new SecretScanner.Finding("application.properties", 1, "API_KEY", "sk***34")),
+                5, 2, true);
+
+        service.switchIndex(7L, 3L, files, List.of(), List.of(),
+                1, 0, 0, 0, 0, 0, 10L, LocalDateTime.of(2026, 1, 2, 3, 4), scan);
+
+        ArgumentCaptor<SecretScan> scanCaptor = ArgumentCaptor.forClass(SecretScan.class);
+        verify(secretScanMapper).insert(scanCaptor.capture());
+        SecretScan saved = scanCaptor.getValue();
+        assertEquals(7L, saved.getIndexJobId());
+        assertEquals(5, saved.getFilesScanned());
+        assertEquals(2, saved.getFilesSkippedSensitive());
+        assertEquals(2, saved.getFindingCount());
+        assertTrue(saved.getTruncated());
+        assertEquals(2, inserted.size());
+        assertEquals(7L, inserted.get(0).getIndexJobId());
+        assertEquals("src/A.java", inserted.get(0).getPath());
+        assertEquals(3, inserted.get(0).getLineNo());
+        assertEquals("PASSWORD", inserted.get(0).getFindingType());
+        assertEquals("Fa***23", inserted.get(0).getMaskedSnippet());
+        verify(indexJobMapper).deleteOtherSuccess(3L, 7L);
     }
 
     private static IndexedFile indexedFile(String path, long id) {

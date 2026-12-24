@@ -66,6 +66,27 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
+      <el-table-column label="密钥扫描" width="170">
+        <template #default="{ row }">
+          <template v-if="row.secretFindings">
+            <template v-if="row.secretFindings.scanned">
+              <el-tag :type="row.secretFindings.findingCount > 0 ? 'danger' : 'success'" size="small">
+                {{ row.secretFindings.findingCount > 0 ? `命中 ${row.secretFindings.findingCount}` : '0 命中' }}
+              </el-tag>
+              <el-button size="small" text type="primary" style="margin-left: 4px" @click="openSecretDialog(row)">
+                查看
+              </el-button>
+              <div v-if="row.secretFindings.truncated" class="index-sub">结果已截断</div>
+            </template>
+            <template v-else>
+              <el-tag type="info" size="small">未扫描</el-tag>
+              <div class="index-sub">旧索引无扫描记录，重新索引后生成</div>
+            </template>
+          </template>
+          <span v-else-if="row.secretState === 'not-ready'" title="该快照尚未建立可用索引">未索引</span>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" width="330" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" plain @click="goTree(row.id)">文件树</el-button>
@@ -74,6 +95,58 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <el-dialog
+      v-model="secretDialogVisible"
+      :title="`密钥扫描结果 · 快照 #${secretDialogRow?.id ?? ''}`"
+      width="900px"
+    >
+      <template v-if="secretDialogRow?.secretFindings">
+        <el-descriptions :column="2" border size="small" style="margin-bottom: 12px">
+          <el-descriptions-item label="快照 ID">{{ secretDialogRow.id }}</el-descriptions-item>
+          <el-descriptions-item label="索引任务 ID">#{{ secretDialogRow.secretFindings.indexJobId }}</el-descriptions-item>
+          <el-descriptions-item label="扫描文件数">{{ secretDialogRow.secretFindings.filesScanned }}</el-descriptions-item>
+          <el-descriptions-item label="跳过敏感文件数">
+            {{ secretDialogRow.secretFindings.filesSkippedSensitive }}
+          </el-descriptions-item>
+          <el-descriptions-item label="命中数">{{ secretDialogRow.secretFindings.findingCount }}</el-descriptions-item>
+          <el-descriptions-item label="结果截断">
+            <el-tag :type="secretDialogRow.secretFindings.truncated ? 'warning' : 'success'" size="small">
+              {{ secretDialogRow.secretFindings.truncated ? '已截断（超过上限）' : '未截断' }}
+            </el-tag>
+          </el-descriptions-item>
+        </el-descriptions>
+        <div class="hint-inline" style="margin-bottom: 8px">
+          仅保存 文件:行号、类型 与脱敏片段（前后各保留 2 字符）；完整密钥不落库、不回显。敏感文件（如 .env、私钥文件）不读取内容，
+          仅统计跳过数量。扫描 Java 文件与常见配置文件。
+        </div>
+        <el-table
+          v-if="secretDialogRow.secretFindings.findings.length > 0"
+          :data="secretDialogRow.secretFindings.findings"
+          border
+          size="small"
+          max-height="420"
+        >
+          <el-table-column label="文件" min-width="260">
+            <template #default="{ row }">
+              <span class="mono">{{ row.path }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="line" label="行号" width="80" />
+          <el-table-column label="类型" width="130">
+            <template #default="{ row }">
+              <el-tag type="danger" size="small">{{ row.type }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="脱敏片段" min-width="220">
+            <template #default="{ row }">
+              <span class="mono">{{ row.maskedSnippet }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-else class="hint-inline">该快照未发现硬编码密钥模式命中。</div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -81,12 +154,29 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getCloneJob, getRepository, getSnapshotIndex, listSnapshots, syncRepository, waitForJob } from '../api/repositories'
-import type { CloneJobView, IndexJobView, RepositoryView, SnapshotView } from '../api/types'
+import {
+  getCloneJob,
+  getRepository,
+  getSecretFindings,
+  getSnapshotIndex,
+  listSnapshots,
+  syncRepository,
+  waitForJob
+} from '../api/repositories'
+import { ApiError } from '../api/http'
+import type {
+  CloneJobView,
+  IndexJobView,
+  RepositoryView,
+  SecretFindingsView,
+  SnapshotView
+} from '../api/types'
 import { errorText, formatBytes, formatKb, statusType } from '../utils/format'
 
 interface SnapshotRow extends SnapshotView {
   indexJob: IndexJobView | null
+  secretFindings: SecretFindingsView | null
+  secretState: 'loaded' | 'not-ready' | 'error' | 'idle'
 }
 
 const route = useRoute()
@@ -99,13 +189,25 @@ const loading = ref(false)
 const syncing = ref(false)
 const banner = ref('')
 const bannerType = ref<'success' | 'info' | 'warning' | 'error'>('info')
+const secretDialogVisible = ref(false)
+const secretDialogRow = ref<SnapshotRow | null>(null)
+
+function openSecretDialog(row: SnapshotRow) {
+  secretDialogRow.value = row
+  secretDialogVisible.value = true
+}
 
 async function load() {
   loading.value = true
   try {
     repo.value = await getRepository(repoId)
     const list = await listSnapshots(repoId)
-    snapshots.value = list.map((snapshot) => ({ ...snapshot, indexJob: null }))
+    snapshots.value = list.map((snapshot) => ({
+      ...snapshot,
+      indexJob: null,
+      secretFindings: null,
+      secretState: 'idle' as const
+    }))
     if (repo.value.latestJobId) {
       latestJob.value = await getCloneJob(repo.value.latestJobId)
     } else {
@@ -117,6 +219,13 @@ async function load() {
           row.indexJob = await getSnapshotIndex(row.id)
         } catch {
           row.indexJob = null
+        }
+        try {
+          row.secretFindings = await getSecretFindings(row.id)
+          row.secretState = 'loaded'
+        } catch (e) {
+          row.secretFindings = null
+          row.secretState = e instanceof ApiError && e.code === 'INDEX_NOT_READY' ? 'not-ready' : 'error'
         }
       })
     )

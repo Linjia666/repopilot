@@ -7,6 +7,7 @@ import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
 import com.lin.repopilot.mapper.InvestigationTaskMapper;
 import com.lin.repopilot.mapper.PatchSuggestionMapper;
+import com.lin.repopilot.mapper.PatchValidationMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -42,6 +43,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
     private final CallEdgeMapper callEdgeMapper;
     private final InvestigationTaskMapper investigationTaskMapper;
     private final PatchSuggestionMapper patchSuggestionMapper;
+    private final PatchValidationMapper patchValidationMapper;
     private final TransactionTemplate transactionTemplate;
 
     public StartupRecovery(CloneJobMapper cloneJobMapper, SnapshotMapper snapshotMapper,
@@ -49,6 +51,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
                            IndexedFileMapper indexedFileMapper, CodeSymbolMapper codeSymbolMapper,
                            CallEdgeMapper callEdgeMapper, InvestigationTaskMapper investigationTaskMapper,
                            PatchSuggestionMapper patchSuggestionMapper,
+                           PatchValidationMapper patchValidationMapper,
                            PlatformTransactionManager transactionManager) {
         this.cloneJobMapper = cloneJobMapper;
         this.snapshotMapper = snapshotMapper;
@@ -59,6 +62,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
         this.callEdgeMapper = callEdgeMapper;
         this.investigationTaskMapper = investigationTaskMapper;
         this.patchSuggestionMapper = patchSuggestionMapper;
+        this.patchValidationMapper = patchValidationMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -97,6 +101,11 @@ public class StartupRecovery implements SmartInitializingSingleton {
                 "服务重启导致修复建议生成中断，未完成的生成已作废", now);
         if (failedPatches > 0) {
             log.warn("Marked {} stale patch suggestions as FAILED on startup", failedPatches);
+        }
+        int failedValidations = patchValidationMapper.failStale(
+                "服务重启导致沙箱验证中断，未完成的验证已作废", now);
+        if (failedValidations > 0) {
+            log.warn("Marked {} stale patch validations as FAILED on startup", failedValidations);
         }
         return indexJobMapper.failStaleJobs(
                 "服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理", now);

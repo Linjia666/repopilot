@@ -4,7 +4,8 @@ import type {
   InvestigationSummaryView,
   InvestigationTaskView,
   PatchSuggestionSummaryView,
-  PatchSuggestionView
+  PatchSuggestionView,
+  SandboxValidationView
 } from './types'
 
 export function listInvestigations(snapshotId?: number): Promise<InvestigationSummaryView[]> {
@@ -40,4 +41,14 @@ export function listPatches(id: number): Promise<PatchSuggestionSummaryView[]> {
 export function patchDownloadUrl(id: number, version?: number): string {
   const query = version !== undefined ? `?version=${version}` : ''
   return `/api/investigations/${id}/patch/download${query}`
+}
+
+export function validatePatch(id: number, version?: number): Promise<SandboxValidationView> {
+  const query = version !== undefined ? `?version=${version}` : ''
+  return apiPost<SandboxValidationView>(`/api/investigations/${id}/patch/validate${query}`)
+}
+
+export function getPatchValidation(id: number, version?: number): Promise<SandboxValidationView> {
+  const query = version !== undefined ? `?version=${version}` : ''
+  return apiGet<SandboxValidationView>(`/api/investigations/${id}/patch/validation${query}`)
 }

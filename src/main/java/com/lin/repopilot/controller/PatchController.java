@@ -4,7 +4,9 @@ import com.lin.repopilot.common.ApiResponse;
 import com.lin.repopilot.model.dto.PatchDownload;
 import com.lin.repopilot.model.dto.PatchSuggestionSummaryView;
 import com.lin.repopilot.model.dto.PatchSuggestionView;
+import com.lin.repopilot.model.dto.SandboxValidationView;
 import com.lin.repopilot.service.PatchGenerationService;
+import com.lin.repopilot.service.PatchValidationService;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
@@ -30,9 +32,11 @@ public class PatchController {
     private static final MediaType PATCH_MEDIA_TYPE = MediaType.parseMediaType("text/x-diff; charset=UTF-8");
 
     private final PatchGenerationService patchService;
+    private final PatchValidationService validationService;
 
-    public PatchController(PatchGenerationService patchService) {
+    public PatchController(PatchGenerationService patchService, PatchValidationService validationService) {
         this.patchService = patchService;
+        this.validationService = validationService;
     }
 
     @PostMapping("/patch")
@@ -65,5 +69,20 @@ public class PatchController {
                         "attachment; filename=\"" + download.filename() + "\"")
                 .contentLength(body.length)
                 .body(body);
+    }
+
+    @PostMapping("/patch/validate")
+    public ResponseEntity<ApiResponse<SandboxValidationView>> validate(
+            @PathVariable Long id,
+            @RequestParam(name = "version", required = false) Integer version) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.ok(validationService.startValidation(id, version)));
+    }
+
+    @GetMapping("/patch/validation")
+    public ApiResponse<SandboxValidationView> validation(
+            @PathVariable Long id,
+            @RequestParam(name = "version", required = false) Integer version) {
+        return ApiResponse.ok(validationService.getLatest(id, version));
     }
 }

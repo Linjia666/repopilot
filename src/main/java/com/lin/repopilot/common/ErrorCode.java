@@ -8,6 +8,7 @@ public enum ErrorCode {
     NOT_PUBLIC(403),
     NOT_FOUND(404),
     PATCH_NOT_FOUND(404),
+    PATCH_VALIDATION_NOT_FOUND(404),
     CLONE_IN_PROGRESS(409),
     INDEX_IN_PROGRESS(409),
     INDEX_NOT_READY(409),
@@ -24,6 +25,7 @@ public enum ErrorCode {
     BUDGET_EXCEEDED(500),
     INTERNAL_ERROR(500),
     GITHUB_API_ERROR(502),
+    SANDBOX_UNAVAILABLE(503),
     CLONE_TIMEOUT(504);
 
     private final int httpStatus;

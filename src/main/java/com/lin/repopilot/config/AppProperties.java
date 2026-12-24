@@ -15,6 +15,8 @@ public class AppProperties {
     private final Proxy proxy = new Proxy();
     private final Investigation investigation = new Investigation();
     private final Patch patch = new Patch();
+    private final Sandbox sandbox = new Sandbox();
+    private final Secret secret = new Secret();
 
     @Data
     public static class Workspace {
@@ -95,5 +97,35 @@ public class AppProperties {
         private int corePoolSize = 1;
         private int maxPoolSize = 1;
         private int queueCapacity = 5;
+    }
+
+    @Data
+    public static class Sandbox {
+        private String image = "repopilot-sandbox-maven:17";
+        private String dockerCommand = "docker";
+        /** Empty means ${user.home}/.m2/repository resolved at runtime. */
+        private String mavenRepoPath = "";
+        private int memoryMb = 1024;
+        private int cpus = 1;
+        private int pidsLimit = 128;
+        private int workTmpfsMb = 256;
+        private int tmpTmpfsMb = 64;
+        private int applyTimeoutSeconds = 20;
+        private int compileTimeoutSeconds = 120;
+        private int testTimeoutSeconds = 180;
+        private int hardTimeoutSeconds = 360;
+        private int maxLogChars = 12000;
+        private int corePoolSize = 1;
+        private int maxPoolSize = 1;
+        private int queueCapacity = 2;
+    }
+
+    @Data
+    public static class Secret {
+        private int maxFindings = 500;
+        private int maxFileBytes = 262144;
+        private int maxLineChars = 1000;
+        private int maxSnippetChars = 120;
+        private int maxFindingsPerFile = 20;
     }
 }

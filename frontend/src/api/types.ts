@@ -346,3 +346,48 @@ export interface PatchSuggestionSummaryView {
   startedAt: string | null
   finishedAt: string | null
 }
+
+export type SandboxValidationStatus =
+  | 'PENDING'
+  | 'RUNNING'
+  | 'PASSED'
+  | 'APPLY_FAILED'
+  | 'COMPILE_FAILED'
+  | 'TEST_FAILED'
+  | 'DEPENDENCY_UNAVAILABLE'
+  | 'TIMEOUT'
+  | 'FAILED'
+
+export interface SandboxValidationView {
+  id: number
+  patchSuggestionId: number
+  patchVersion: number
+  status: SandboxValidationStatus
+  errorCode: string | null
+  errorMessage: string | null
+  logText: string | null
+  exitCode: number | null
+  image: string | null
+  durationMs: number | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface SecretFindingView {
+  path: string
+  line: number
+  type: string
+  maskedSnippet: string
+}
+
+export interface SecretFindingsView {
+  snapshotId: number
+  indexJobId: number
+  scanned: boolean
+  filesScanned: number
+  filesSkippedSensitive: number
+  findingCount: number
+  truncated: boolean
+  findings: SecretFindingView[]
+}

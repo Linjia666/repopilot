@@ -4,9 +4,13 @@ import com.lin.repopilot.mapper.CallEdgeMapper;
 import com.lin.repopilot.mapper.CodeSymbolMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
+import com.lin.repopilot.mapper.SecretFindingMapper;
+import com.lin.repopilot.mapper.SecretScanMapper;
 import com.lin.repopilot.model.entity.CallEdge;
 import com.lin.repopilot.model.entity.CodeSymbol;
 import com.lin.repopilot.model.entity.IndexedFile;
+import com.lin.repopilot.model.entity.SecretFinding;
+import com.lin.repopilot.model.entity.SecretScan;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,13 +33,18 @@ public class IndexPersistenceService {
     private final IndexedFileMapper indexedFileMapper;
     private final CodeSymbolMapper codeSymbolMapper;
     private final CallEdgeMapper callEdgeMapper;
+    private final SecretScanMapper secretScanMapper;
+    private final SecretFindingMapper secretFindingMapper;
 
     public IndexPersistenceService(IndexJobMapper indexJobMapper, IndexedFileMapper indexedFileMapper,
-                                   CodeSymbolMapper codeSymbolMapper, CallEdgeMapper callEdgeMapper) {
+                                   CodeSymbolMapper codeSymbolMapper, CallEdgeMapper callEdgeMapper,
+                                   SecretScanMapper secretScanMapper, SecretFindingMapper secretFindingMapper) {
         this.indexJobMapper = indexJobMapper;
         this.indexedFileMapper = indexedFileMapper;
         this.codeSymbolMapper = codeSymbolMapper;
         this.callEdgeMapper = callEdgeMapper;
+        this.secretScanMapper = secretScanMapper;
+        this.secretFindingMapper = secretFindingMapper;
     }
 
     @Transactional
@@ -43,7 +52,8 @@ public class IndexPersistenceService {
                             List<JavaCodeAnalyzer.SymbolDraft> symbolDrafts,
                             List<JavaCodeAnalyzer.CallDraft> callDrafts,
                             int parsed, int parseFailed, int skipped, int skippedSensitive,
-                            int resolved, int unresolved, long durationMs, LocalDateTime finishedAt) {
+                            int resolved, int unresolved, long durationMs, LocalDateTime finishedAt,
+                            SecretScanner.ScanResult scanResult) {
         insertFilesInBatches(files);
         Map<String, Long> fileIdByPath = new HashMap<>();
         for (IndexedFile persisted : indexedFileMapper.findByIndexJobId(jobId)) {
@@ -112,12 +122,44 @@ public class IndexPersistenceService {
             callEdgeMapper.batchInsert(batch);
         }
 
+        persistSecretScan(jobId, scanResult);
+
         int updated = indexJobMapper.markSuccess(jobId, parsed, parseFailed, skipped, skippedSensitive,
                 symbolDrafts.size(), callDrafts.size(), resolved, unresolved, durationMs, finishedAt);
         if (updated != 1) {
             throw new IllegalStateException("索引任务状态已变化，无法提交索引");
         }
         indexJobMapper.deleteOtherSuccess(snapshotId, jobId);
+    }
+
+    private void persistSecretScan(Long jobId, SecretScanner.ScanResult scanResult) {
+        if (scanResult == null) {
+            return;
+        }
+        SecretScan scan = new SecretScan();
+        scan.setIndexJobId(jobId);
+        scan.setFilesScanned(scanResult.filesScanned());
+        scan.setFilesSkippedSensitive(scanResult.filesSkippedSensitive());
+        scan.setFindingCount(scanResult.findings().size());
+        scan.setTruncated(scanResult.truncated());
+        secretScanMapper.insert(scan);
+        List<SecretFinding> batch = new ArrayList<>(BATCH_SIZE);
+        for (SecretScanner.Finding finding : scanResult.findings()) {
+            SecretFinding entity = new SecretFinding();
+            entity.setIndexJobId(jobId);
+            entity.setPath(finding.path());
+            entity.setLineNo(finding.line());
+            entity.setFindingType(finding.type());
+            entity.setMaskedSnippet(finding.maskedSnippet());
+            batch.add(entity);
+            if (batch.size() == BATCH_SIZE) {
+                secretFindingMapper.batchInsert(batch);
+                batch.clear();
+            }
+        }
+        if (!batch.isEmpty()) {
+            secretFindingMapper.batchInsert(batch);
+        }
     }
 
     private void insertFilesInBatches(List<IndexedFile> files) {
