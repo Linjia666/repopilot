@@ -23,6 +23,11 @@ public interface SnapshotMapper {
     @Select("SELECT * FROM repository_snapshot WHERE repository_id = #{repositoryId} ORDER BY id DESC")
     List<RepositorySnapshot> findByRepositoryId(@Param("repositoryId") Long repositoryId);
 
+    @Select("SELECT * FROM repository_snapshot WHERE repository_id = #{repositoryId} "
+            + "AND commit_sha LIKE CONCAT(#{prefix}, '%') ORDER BY id DESC")
+    List<RepositorySnapshot> findByRepositoryIdAndCommitPrefix(@Param("repositoryId") Long repositoryId,
+                                                               @Param("prefix") String prefix);
+
     @Select("SELECT COUNT(*) FROM repository_snapshot WHERE repository_id = #{repositoryId}")
     int countByRepositoryId(@Param("repositoryId") Long repositoryId);
 

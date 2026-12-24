@@ -2,6 +2,10 @@
   <div class="app-shell">
     <header class="app-header">
       <div class="brand" @click="goHome">RepoPilot</div>
+      <nav class="app-nav">
+        <router-link to="/" class="nav-link" exact-active-class="nav-link-active">仓库</router-link>
+        <router-link to="/tickets" class="nav-link" active-class="nav-link-active">缺陷工单</router-link>
+      </nav>
       <span class="subtitle">AI 代码缺陷诊断 Agent · 仓库接入、代码索引与自主调查</span>
     </header>
     <main class="app-main">
@@ -49,6 +53,24 @@ body,
 .subtitle {
   font-size: 13px;
   color: #a9b7c6;
+}
+
+.app-nav {
+  display: flex;
+  gap: 14px;
+  margin-left: 8px;
+}
+
+.nav-link {
+  color: #c9d4e0;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.nav-link:hover,
+.nav-link-active {
+  color: #fff;
+  font-weight: 600;
 }
 
 .app-main {

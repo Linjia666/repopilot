@@ -391,3 +391,139 @@ export interface SecretFindingsView {
   truncated: boolean
   findings: SecretFindingView[]
 }
+
+export type TicketStatus =
+  | 'OPEN'
+  | 'INVESTIGATING'
+  | 'WAITING_REVIEW'
+  | 'FIXING'
+  | 'VERIFYING'
+  | 'RESOLVED'
+  | 'REJECTED'
+
+export type TicketPriority = 'P0' | 'P1' | 'P2' | 'P3'
+
+export type TicketBugType =
+  | 'FUNCTIONAL'
+  | 'DATA'
+  | 'PERFORMANCE'
+  | 'SECURITY'
+  | 'COMPATIBILITY'
+  | 'CONFIG'
+  | 'OTHER'
+
+export type TicketInvestigationTaskStatus =
+  | 'PENDING'
+  | 'INVESTIGATING'
+  | 'CONCLUDED'
+  | 'FAILED'
+  | 'BUDGET_EXCEEDED'
+
+export interface TicketSummaryView {
+  id: number
+  ticketNo: string
+  title: string
+  priority: TicketPriority
+  bugType: TicketBugType
+  status: TicketStatus
+  repositoryId: number
+  repositoryFullName: string | null
+  snapshotId: number | null
+  commitSha: string | null
+  traceId: string | null
+  reporter: string
+  assignee: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TicketInvestigationView {
+  id: number
+  ticketId: number
+  investigationTaskId: number
+  relationType: string
+  createdBy: string
+  createdAt: string
+  taskStatus: TicketInvestigationTaskStatus
+  question: string
+  errorCode: string | null
+  errorMessage: string | null
+  stepCount: number | null
+  durationMs: number | null
+  taskCreatedAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface TicketCommentView {
+  id: number
+  ticketId: number
+  author: string
+  commentType: string
+  content: string
+  createdAt: string
+}
+
+export interface TicketAuditView {
+  id: number
+  ticketId: number
+  entityType: string
+  entityId: number | null
+  action: string
+  fromState: string | null
+  toState: string | null
+  actorType: string
+  actor: string
+  detailJson: string | null
+  createdAt: string
+}
+
+export interface TicketDetailView {
+  id: number
+  ticketNo: string
+  title: string
+  description: string
+  priority: TicketPriority
+  bugType: TicketBugType
+  status: TicketStatus
+  repositoryId: number
+  repositoryFullName: string | null
+  snapshotId: number | null
+  commitSha: string | null
+  branch: string | null
+  snapshotCommitSha: string | null
+  snapshotBranch: string | null
+  environment: string | null
+  traceId: string | null
+  errorFingerprint: string | null
+  stackLog: string | null
+  reporter: string
+  assignee: string | null
+  resolutionCode: string | null
+  resolutionSummary: string | null
+  resolvedAt: string | null
+  rejectedReason: string | null
+  lockVersion: number
+  createdAt: string
+  updatedAt: string
+  investigations: TicketInvestigationView[]
+  latestInvestigation: TicketInvestigationView | null
+  comments: TicketCommentView[]
+}
+
+export interface TicketPayload {
+  repositoryId: number | null
+  snapshotId: number | null
+  commitSha: string
+  title: string
+  description: string
+  priority: TicketPriority
+  bugType: TicketBugType
+  stackLog: string
+  traceId: string
+  environment: string
+  reporter?: string
+  assignee: string
+  operator?: string
+  lockVersion?: number
+}

@@ -46,12 +46,20 @@ export async function apiGet<T>(url: string): Promise<T> {
   return request<T>(url, { headers: { Accept: 'application/json' } })
 }
 
-export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
+function sendJson<T>(method: string, url: string, body?: unknown): Promise<T> {
   return request<T>(url, {
-    method: 'POST',
+    method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
+}
+
+export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
+  return sendJson<T>('POST', url, body)
+}
+
+export async function apiPut<T>(url: string, body?: unknown): Promise<T> {
+  return sendJson<T>('PUT', url, body)
 }
 
 export async function apiDelete<T>(url: string): Promise<T> {

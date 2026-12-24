@@ -3,6 +3,7 @@ package com.lin.repopilot.service;
 import com.lin.repopilot.common.BizException;
 import com.lin.repopilot.common.ErrorCode;
 import com.lin.repopilot.config.AppProperties;
+import com.lin.repopilot.mapper.BugTicketMapper;
 import com.lin.repopilot.mapper.CloneJobMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.InvestigationTaskMapper;
@@ -35,6 +36,7 @@ public class RepositoryService {
     private final CloneJobMapper cloneJobMapper;
     private final IndexJobMapper indexJobMapper;
     private final InvestigationTaskMapper investigationTaskMapper;
+    private final BugTicketMapper bugTicketMapper;
     private final UrlValidator urlValidator;
     private final GitHubApiClient githubApiClient;
     private final AppProperties properties;
@@ -46,6 +48,7 @@ public class RepositoryService {
     public RepositoryService(RepositoryMapper repositoryMapper, SnapshotMapper snapshotMapper,
                              CloneJobMapper cloneJobMapper, IndexJobMapper indexJobMapper,
                              InvestigationTaskMapper investigationTaskMapper,
+                             BugTicketMapper bugTicketMapper,
                              UrlValidator urlValidator,
                              GitHubApiClient githubApiClient, AppProperties properties,
                              @Qualifier("cloneJobExecutor") ThreadPoolTaskExecutor cloneJobExecutor,
@@ -56,6 +59,7 @@ public class RepositoryService {
         this.cloneJobMapper = cloneJobMapper;
         this.indexJobMapper = indexJobMapper;
         this.investigationTaskMapper = investigationTaskMapper;
+        this.bugTicketMapper = bugTicketMapper;
         this.urlValidator = urlValidator;
         this.githubApiClient = githubApiClient;
         this.properties = properties;
@@ -140,6 +144,16 @@ public class RepositoryService {
     public void deleteRepository(Long id) {
         synchronized (repoLock) {
             requireRepository(id);
+            // FK bug_ticket.repository_id is ON DELETE RESTRICT and soft-deleted tickets keep their
+            // reference for audit/history, so any ticket row (active or soft-deleted) blocks deletion.
+            int allTickets = bugTicketMapper.countByRepositoryId(id);
+            if (allTickets > 0) {
+                int activeTickets = bugTicketMapper.countByRepositoryIdAndNotDeleted(id);
+                int deletedTickets = allTickets - activeTickets;
+                String suffix = deletedTickets > 0 ? "（其中已逻辑删除 " + deletedTickets + " 个）" : "";
+                throw new BizException(ErrorCode.TICKET_EXISTS,
+                        "仓库存在 " + allTickets + " 个缺陷工单" + suffix + "，拒绝删除仓库");
+            }
             CloneJob active = cloneJobMapper.findActiveByRepositoryId(id);
             if (active != null) {
                 throw new BizException(ErrorCode.CLONE_IN_PROGRESS,

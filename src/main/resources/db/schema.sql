@@ -248,3 +248,86 @@ CREATE TABLE IF NOT EXISTS secret_finding (
     KEY idx_secret_finding_job (index_job_id, path, line_no),
     CONSTRAINT fk_secret_finding_job FOREIGN KEY (index_job_id) REFERENCES index_job (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS bug_ticket (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_no VARCHAR(32) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description MEDIUMTEXT NOT NULL,
+    priority VARCHAR(8) NOT NULL,
+    bug_type VARCHAR(24) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    repository_id BIGINT NOT NULL,
+    snapshot_id BIGINT NULL,
+    commit_sha CHAR(40) NULL,
+    branch VARCHAR(255) NULL,
+    environment VARCHAR(64) NULL,
+    trace_id VARCHAR(128) NULL,
+    error_fingerprint CHAR(64) NULL,
+    stack_log MEDIUMTEXT NULL,
+    reporter VARCHAR(64) NOT NULL,
+    assignee VARCHAR(64) NULL,
+    resolution_code VARCHAR(24) NULL,
+    resolution_summary TEXT NULL,
+    resolved_at DATETIME NULL,
+    rejected_reason VARCHAR(500) NULL,
+    lock_version INT NOT NULL DEFAULT 0,
+    deleted_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_bug_ticket_no (ticket_no),
+    KEY idx_bug_ticket_status_priority (status, priority, created_at),
+    KEY idx_bug_ticket_repository (repository_id, created_at),
+    KEY idx_bug_ticket_trace (trace_id),
+    KEY idx_bug_ticket_fingerprint (error_fingerprint),
+    KEY idx_bug_ticket_snapshot (snapshot_id),
+    CONSTRAINT fk_bug_ticket_repository FOREIGN KEY (repository_id) REFERENCES repository (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_bug_ticket_snapshot FOREIGN KEY (snapshot_id) REFERENCES repository_snapshot (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_investigation (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    investigation_task_id BIGINT NOT NULL,
+    relation_type VARCHAR(24) NOT NULL,
+    created_by VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ticket_investigation (ticket_id, investigation_task_id),
+    KEY idx_ticket_investigation_ticket (ticket_id, id),
+    KEY idx_ticket_investigation_task (investigation_task_id),
+    CONSTRAINT fk_ticket_investigation_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE,
+    CONSTRAINT fk_ticket_investigation_task FOREIGN KEY (investigation_task_id)
+        REFERENCES investigation_task (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_audit (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    entity_type VARCHAR(32) NOT NULL,
+    entity_id BIGINT NULL,
+    action VARCHAR(48) NOT NULL,
+    from_state VARCHAR(24) NULL,
+    to_state VARCHAR(24) NULL,
+    actor_type VARCHAR(16) NOT NULL,
+    actor VARCHAR(64) NOT NULL,
+    detail_json MEDIUMTEXT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    KEY idx_ticket_audit_ticket (ticket_id, created_at),
+    KEY idx_ticket_audit_entity (entity_type, entity_id),
+    CONSTRAINT fk_ticket_audit_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_comment (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    author VARCHAR(64) NOT NULL,
+    comment_type VARCHAR(24) NOT NULL,
+    content TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_ticket_comment_ticket (ticket_id, id),
+    CONSTRAINT fk_ticket_comment_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

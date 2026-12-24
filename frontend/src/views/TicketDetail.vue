@@ -1,0 +1,765 @@
+<template>
+  <div>
+    <div class="toolbar">
+      <el-button @click="router.push('/tickets')">返回列表</el-button>
+      <h2 class="page-title" style="margin: 0">
+        {{ ticket ? `${ticket.ticketNo} · ${ticket.title}` : '工单详情' }}
+      </h2>
+      <el-tag v-if="ticket" :type="ticketStatusType(ticket.status)">{{ ticket.status }}</el-tag>
+      <el-button :loading="loading" @click="loadAll(false)">刷新</el-button>
+    </div>
+
+    <el-alert
+      v-if="loadError"
+      type="error"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 12px"
+    >
+      <template #title>
+        <span>{{ loadError }}</span>
+        <el-button size="small" type="danger" plain style="margin-left: 12px" @click="loadAll(false)">重试</el-button>
+      </template>
+    </el-alert>
+
+    <el-card v-if="ticket" shadow="never" style="margin-bottom: 16px">
+      <div class="operator-row">
+        <span class="operator-label">本地操作者</span>
+        <el-input
+          v-model="operator"
+          placeholder="填写本地操作者标识（如 taylor）"
+          style="width: 240px"
+          clearable
+        />
+        <span class="hint-inline">仅作为审计中的受信本地标识，非登录认证身份</span>
+      </div>
+    </el-card>
+
+    <el-card v-if="ticket" shadow="never" style="margin-bottom: 16px">
+      <template #header>
+        <div class="card-head">
+          <span class="section-title">状态操作</span>
+          <span class="hint-inline">
+            当前状态 {{ ticket.status }}<template v-if="latest"> · 最新调查任务 #{{ latest.investigationTaskId }}（{{
+              latest.taskStatus
+            }}）</template>
+          </span>
+        </div>
+      </template>
+      <div class="toolbar" style="margin-bottom: 6px">
+        <template v-if="ticket.status === 'OPEN'">
+          <el-button @click="openEdit">编辑</el-button>
+          <el-button type="primary" :loading="actionBusy" @click="handleStart">启动调查</el-button>
+          <el-button type="danger" plain @click="openReject">驳回</el-button>
+          <el-button v-if="ticket.investigations.length === 0" type="danger" plain @click="handleDelete">删除</el-button>
+        </template>
+        <template v-else-if="ticket.status === 'INVESTIGATING'">
+          <el-button
+            v-if="latest && (latest.taskStatus === 'FAILED' || latest.taskStatus === 'BUDGET_EXCEEDED')"
+            type="primary"
+            :loading="actionBusy"
+            @click="handleStart"
+          >
+            重试调查
+          </el-button>
+          <el-button type="danger" plain @click="openReject">驳回</el-button>
+        </template>
+        <template v-else-if="ticket.status === 'WAITING_REVIEW'">
+          <el-button type="primary" :loading="actionBusy" @click="openConfirm">确认根因并进入修复</el-button>
+          <el-button :loading="actionBusy" @click="openReinvestigate">退回重新调查</el-button>
+          <el-button type="danger" plain @click="openReject">驳回</el-button>
+        </template>
+        <span v-else class="hint-inline">当前阶段尚未开放该状态的后续动作。</span>
+      </div>
+      <div v-if="ticket.status === 'INVESTIGATING'" class="hint-inline">
+        调查任务运行中，页面每 2 秒自动刷新；调查任务结论为 CONCLUDED 后由对账任务推进到 WAITING_REVIEW（失败不会自动推进，可重试或驳回）。
+      </div>
+    </el-card>
+
+    <template v-if="ticket">
+      <el-card shadow="never" style="margin-bottom: 16px">
+        <template #header>
+          <span class="section-title">基本信息</span>
+        </template>
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="工单号">{{ ticket.ticketNo }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ ticket.status }}</el-descriptions-item>
+          <el-descriptions-item label="优先级">{{ ticket.priority }}</el-descriptions-item>
+          <el-descriptions-item label="类型">{{ bugTypeLabel(ticket.bugType) }}</el-descriptions-item>
+          <el-descriptions-item label="仓库">{{ ticket.repositoryFullName ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="快照">
+            <template v-if="ticket.snapshotId">
+              #{{ ticket.snapshotId }} · <span class="mono">{{ ticket.snapshotCommitSha ?? ticket.commitSha }}</span>
+            </template>
+            <template v-else>未关联</template>
+          </el-descriptions-item>
+          <el-descriptions-item label="Commit">
+            <span class="mono">{{ ticket.commitSha ?? '-' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="分支">{{ ticket.branch ?? ticket.snapshotBranch ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="TraceId">{{ ticket.traceId ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="环境">{{ ticket.environment ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="提交人">{{ ticket.reporter }}</el-descriptions-item>
+          <el-descriptions-item label="负责人">{{ ticket.assignee ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="错误指纹">
+            <span class="mono">{{ ticket.errorFingerprint ?? '-' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="乐观锁版本">{{ ticket.lockVersion }}</el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ ticket.createdAt }}</el-descriptions-item>
+          <el-descriptions-item label="更新时间">{{ ticket.updatedAt }}</el-descriptions-item>
+          <el-descriptions-item v-if="ticket.rejectedReason" label="驳回原因" :span="2">
+            {{ ticket.rejectedReason }}
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <el-collapse style="margin-top: 12px">
+          <el-collapse-item title="缺陷描述" name="description">
+            <pre class="text-block">{{ ticket.description }}</pre>
+          </el-collapse-item>
+          <el-collapse-item title="堆栈 / 日志（已脱敏）" name="stack">
+            <pre class="text-block">{{ ticket.stackLog ?? '（未提供）' }}</pre>
+          </el-collapse-item>
+        </el-collapse>
+      </el-card>
+
+      <el-card shadow="never" style="margin-bottom: 16px">
+        <template #header>
+          <div class="card-head">
+            <span class="section-title">调查任务</span>
+            <el-button
+              v-if="ticket.snapshotId"
+              size="small"
+              type="primary"
+              plain
+              @click="router.push(`/snapshots/${ticket.snapshotId}/investigations`)"
+            >
+              打开快照调查页（时间线 / 报告 / Patch）
+            </el-button>
+          </div>
+        </template>
+        <el-table :data="ticket.investigations" border stripe empty-text="尚未关联调查任务">
+          <el-table-column prop="id" label="关联 ID" width="90" />
+          <el-table-column prop="investigationTaskId" label="任务 ID" width="90" />
+          <el-table-column prop="relationType" label="关联类型" width="140" />
+          <el-table-column label="任务状态" width="140">
+            <template #default="{ row }">
+              <el-tag :type="taskStatusType(row.taskStatus)" size="small">{{ row.taskStatus }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="stepCount" label="步骤数" width="80" />
+          <el-table-column label="耗时" width="110">
+            <template #default="{ row }">{{ row.durationMs != null ? `${row.durationMs} ms` : '-' }}</template>
+          </el-table-column>
+          <el-table-column label="错误" min-width="200">
+            <template #default="{ row }">
+              <span v-if="row.errorCode" class="mono">{{ row.errorCode }} - {{ row.errorMessage }}</span>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="createdBy" label="发起人" width="110" />
+          <el-table-column prop="createdAt" label="关联时间" width="180" />
+        </el-table>
+      </el-card>
+
+      <el-card shadow="never" style="margin-bottom: 16px">
+        <template #header>
+          <span class="section-title">评论（{{ ticket.comments.length }}）</span>
+        </template>
+        <div v-if="ticket.comments.length === 0" class="hint-inline" style="margin-bottom: 10px">暂无评论</div>
+        <div v-for="c in ticket.comments" :key="c.id" class="comment-item">
+          <div class="comment-head">
+            <strong>{{ c.author }}</strong>
+            <el-tag size="small" :type="commentTypeTag(c.commentType)">{{ commentTypeLabel(c.commentType) }}</el-tag>
+            <span class="comment-time">{{ c.createdAt }}</span>
+          </div>
+          <pre class="comment-body">{{ c.content }}</pre>
+        </div>
+        <el-divider />
+        <el-input
+          v-model="newComment"
+          type="textarea"
+          :rows="3"
+          maxlength="2000"
+          show-word-limit
+          placeholder="添加评论（最多 2000 字符，入库前脱敏）"
+        />
+        <div style="margin-top: 8px">
+          <el-button type="primary" :loading="actionBusy" @click="handleAddComment">发表评论</el-button>
+        </div>
+      </el-card>
+
+      <el-card shadow="never" style="margin-bottom: 16px">
+        <template #header>
+          <div class="card-head">
+            <span class="section-title">审计日志（{{ audits.length }}）</span>
+            <span class="hint-inline">只追加，无修改/删除入口</span>
+          </div>
+        </template>
+        <el-table :data="audits" border stripe size="small">
+          <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column prop="action" label="动作" width="200" />
+          <el-table-column label="状态变化" width="200">
+            <template #default="{ row }">
+              <span class="mono">{{ row.fromState ?? '-' }} → {{ row.toState ?? '-' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作者" width="180">
+            <template #default="{ row }">{{ row.actorType }} / {{ row.actor }}</template>
+          </el-table-column>
+          <el-table-column prop="detailJson" label="详情" min-width="240" show-overflow-tooltip />
+          <el-table-column prop="createdAt" label="时间" width="190" />
+        </el-table>
+      </el-card>
+    </template>
+
+    <el-dialog v-model="editVisible" title="编辑工单（仅 OPEN 状态）" width="760px" :close-on-click-modal="false">
+      <el-form label-width="96px">
+        <el-form-item label="仓库" required>
+          <el-select v-model="editForm.repositoryId" style="width: 100%" @change="handleEditRepositoryChange">
+            <el-option v-for="r in repositories" :key="r.id" :label="r.fullName" :value="r.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="快照">
+          <el-select v-model="editForm.snapshotId" clearable placeholder="选择快照（优先于 Commit 前缀）" style="width: 100%">
+            <el-option
+              v-for="s in editSnapshots"
+              :key="s.id"
+              :label="`#${s.id} · ${s.commitSha.slice(0, 12)} · ${s.branch}`"
+              :value="s.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="Commit">
+          <el-input v-model="editForm.commitSha" placeholder="7-40 位十六进制 Commit 前缀" :disabled="editForm.snapshotId != null" />
+        </el-form-item>
+        <el-form-item label="标题" required>
+          <el-input v-model="editForm.title" maxlength="200" show-word-limit />
+        </el-form-item>
+        <el-form-item label="优先级 / 类型" required>
+          <el-select v-model="editForm.priority" style="width: 120px; margin-right: 12px">
+            <el-option v-for="p in priorityOptions" :key="p" :label="p" :value="p" />
+          </el-select>
+          <el-select v-model="editForm.bugType" style="width: 180px">
+            <el-option v-for="t in bugTypeOptions" :key="t.value" :label="t.label" :value="t.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="描述" required>
+          <el-input v-model="editForm.description" type="textarea" :rows="4" maxlength="10000" show-word-limit />
+        </el-form-item>
+        <el-form-item label="堆栈日志">
+          <el-input v-model="editForm.stackLog" type="textarea" :rows="5" maxlength="20000" show-word-limit />
+        </el-form-item>
+        <el-form-item label="TraceId / 环境">
+          <el-input v-model="editForm.traceId" style="width: 48%; margin-right: 12px" />
+          <el-input v-model="editForm.environment" style="width: 48%" />
+        </el-form-item>
+        <el-form-item label="负责人">
+          <el-input v-model="editForm.assignee" placeholder="可选" style="width: 260px" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" :loading="actionBusy" @click="submitEdit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="confirmVisible" title="确认根因并进入修复（G1 人工确认）" width="560px" :close-on-click-modal="false">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="确认后工单进入 FIXING，并记录审计；本阶段不包含 Patch 审核与交付。"
+        style="margin-bottom: 12px"
+      />
+      <el-form label-width="88px">
+        <el-form-item label="确认人" required>
+          <el-input v-model="confirmForm.reviewer" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="确认意见">
+          <el-input v-model="confirmForm.comment" type="textarea" :rows="4" maxlength="1000" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="confirmVisible = false">取消</el-button>
+        <el-button type="primary" :loading="actionBusy" @click="submitConfirm">确认根因</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="reinvestigateVisible" title="退回重新调查" width="560px" :close-on-click-modal="false">
+      <el-form label-width="88px">
+        <el-form-item label="操作者" required>
+          <el-input v-model="reasonForm.operator" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="退回原因" required>
+          <el-input v-model="reasonForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reinvestigateVisible = false">取消</el-button>
+        <el-button type="primary" :loading="actionBusy" @click="submitReinvestigate">提交并重新调查</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="rejectVisible" title="驳回工单" width="560px" :close-on-click-modal="false">
+      <el-form label-width="88px">
+        <el-form-item label="操作者" required>
+          <el-input v-model="reasonForm.operator" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="驳回原因" required>
+          <el-input v-model="reasonForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="rejectVisible = false">取消</el-button>
+        <el-button type="danger" :loading="actionBusy" @click="submitReject">确认驳回</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { listRepositories, listSnapshots } from '../api/repositories'
+import {
+  addComment,
+  confirmRootCause,
+  deleteTicket,
+  getTicket,
+  listAudits,
+  reinvestigate,
+  rejectTicket,
+  startInvestigation,
+  updateTicket
+} from '../api/tickets'
+import type {
+  RepositoryView,
+  SnapshotView,
+  TicketAuditView,
+  TicketBugType,
+  TicketDetailView,
+  TicketPriority
+} from '../api/types'
+import { errorText } from '../utils/format'
+import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
+
+const route = useRoute()
+const router = useRouter()
+const ticketId = computed(() => Number(route.params.id))
+
+const ticket = ref<TicketDetailView | null>(null)
+const audits = ref<TicketAuditView[]>([])
+const loading = ref(false)
+const actionBusy = ref(false)
+const loadError = ref('')
+const newComment = ref('')
+const operator = ref(localStorage.getItem('repopilot.operator') ?? '')
+
+const repositories = ref<RepositoryView[]>([])
+const editSnapshots = ref<SnapshotView[]>([])
+
+const editVisible = ref(false)
+const editForm = reactive({
+  repositoryId: null as number | null,
+  snapshotId: null as number | null,
+  commitSha: '',
+  title: '',
+  description: '',
+  priority: 'P1' as TicketPriority,
+  bugType: 'FUNCTIONAL' as TicketBugType,
+  stackLog: '',
+  traceId: '',
+  environment: '',
+  assignee: ''
+})
+
+const confirmVisible = ref(false)
+const confirmForm = reactive({ reviewer: '', comment: '' })
+const reinvestigateVisible = ref(false)
+const rejectVisible = ref(false)
+const reasonForm = reactive({ operator: '', reason: '' })
+
+let pollTimer: ReturnType<typeof setInterval> | undefined
+let unmounted = false
+let editBaseLockVersion = 0
+
+const latest = computed(() => ticket.value?.latestInvestigation ?? null)
+// Keep polling for the whole INVESTIGATING phase: after the task reaches CONCLUDED the ticket
+// is only advanced to WAITING_REVIEW by the reconcile job, which the page must observe.
+const shouldPoll = computed(() => ticket.value?.status === 'INVESTIGATING')
+
+watch(operator, (value) => {
+  localStorage.setItem('repopilot.operator', value)
+})
+
+function taskStatusType(status: string | null | undefined): 'success' | 'danger' | 'warning' | 'info' {
+  switch (status) {
+    case 'CONCLUDED':
+      return 'success'
+    case 'FAILED':
+    case 'BUDGET_EXCEEDED':
+      return 'danger'
+    case 'PENDING':
+    case 'INVESTIGATING':
+      return 'warning'
+    default:
+      return 'info'
+  }
+}
+
+function commentTypeLabel(type: string): string {
+  switch (type) {
+    case 'ROOT_CAUSE_CONFIRM':
+      return '根因确认'
+    case 'REJECT_NOTE':
+      return '驳回说明'
+    default:
+      return '评论'
+  }
+}
+
+function commentTypeTag(type: string): 'success' | 'danger' | 'info' {
+  if (type === 'ROOT_CAUSE_CONFIRM') return 'success'
+  if (type === 'REJECT_NOTE') return 'danger'
+  return 'info'
+}
+
+function schedulePolling() {
+  if (pollTimer !== undefined) {
+    clearInterval(pollTimer)
+    pollTimer = undefined
+  }
+  if (unmounted) {
+    return
+  }
+  if (shouldPoll.value) {
+    pollTimer = setInterval(() => {
+      void loadAll(true)
+    }, 2000)
+  }
+}
+
+async function loadAll(silent: boolean) {
+  const id = ticketId.value
+  if (!silent) {
+    loading.value = true
+    loadError.value = ''
+  }
+  try {
+    const [detail, auditList] = await Promise.all([getTicket(id), listAudits(id, 200)])
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    ticket.value = detail
+    audits.value = auditList
+  } catch (e) {
+    if (!silent && !unmounted) {
+      loadError.value = `加载工单失败：${errorText(e)}`
+    }
+  } finally {
+    if (!silent) {
+      loading.value = false
+    }
+    if (!unmounted) {
+      schedulePolling()
+    }
+  }
+}
+
+function requireOperator(): string | null {
+  const value = operator.value.trim()
+  if (!value) {
+    ElMessage.warning('请先在顶部填写本地操作者标识')
+    return null
+  }
+  return value
+}
+
+async function runAction(action: () => Promise<void>, successMessage: string) {
+  actionBusy.value = true
+  try {
+    await action()
+    ElMessage.success(successMessage)
+    await loadAll(false)
+  } catch (e) {
+    ElMessage.error(errorText(e))
+  } finally {
+    actionBusy.value = false
+  }
+}
+
+async function handleStart() {
+  const op = requireOperator()
+  if (!op) return
+  await runAction(async () => {
+    ticket.value = await startInvestigation(ticketId.value, op)
+  }, '已提交调查任务')
+}
+
+async function handleAddComment() {
+  const op = requireOperator()
+  if (!op) return
+  if (!newComment.value.trim()) {
+    ElMessage.warning('请输入评论内容')
+    return
+  }
+  await runAction(async () => {
+    await addComment(ticketId.value, op, newComment.value)
+    newComment.value = ''
+  }, '评论已添加')
+}
+
+function fillEditForm() {
+  if (!ticket.value) return
+  editBaseLockVersion = ticket.value.lockVersion
+  editForm.repositoryId = ticket.value.repositoryId
+  editForm.snapshotId = ticket.value.snapshotId
+  editForm.commitSha = ticket.value.commitSha ?? ''
+  editForm.title = ticket.value.title
+  editForm.description = ticket.value.description
+  editForm.priority = ticket.value.priority
+  editForm.bugType = ticket.value.bugType
+  editForm.stackLog = ticket.value.stackLog ?? ''
+  editForm.traceId = ticket.value.traceId ?? ''
+  editForm.environment = ticket.value.environment ?? ''
+  editForm.assignee = ticket.value.assignee ?? ''
+}
+
+async function loadEditSnapshots(repositoryId: number | null) {
+  editSnapshots.value = []
+  if (repositoryId == null) return
+  try {
+    editSnapshots.value = await listSnapshots(repositoryId)
+  } catch (e) {
+    ElMessage.error(`加载快照失败：${errorText(e)}`)
+  }
+}
+
+async function openEdit() {
+  if (!requireOperator()) return
+  fillEditForm()
+  try {
+    if (repositories.value.length === 0) {
+      repositories.value = await listRepositories()
+    }
+    await loadEditSnapshots(editForm.repositoryId)
+    editVisible.value = true
+  } catch (e) {
+    ElMessage.error(`加载仓库失败：${errorText(e)}`)
+  }
+}
+
+async function handleEditRepositoryChange(repositoryId: number | null) {
+  editForm.snapshotId = null
+  await loadEditSnapshots(repositoryId)
+}
+
+async function submitEdit() {
+  const op = requireOperator()
+  if (!op) return
+  if (editForm.repositoryId == null) {
+    ElMessage.warning('请选择仓库')
+    return
+  }
+  actionBusy.value = true
+  try {
+    ticket.value = await updateTicket(ticketId.value, {
+      repositoryId: editForm.repositoryId,
+      snapshotId: editForm.snapshotId,
+      commitSha: editForm.commitSha.trim(),
+      title: editForm.title,
+      description: editForm.description,
+      priority: editForm.priority,
+      bugType: editForm.bugType,
+      stackLog: editForm.stackLog,
+      traceId: editForm.traceId,
+      environment: editForm.environment,
+      assignee: editForm.assignee,
+      operator: op,
+      lockVersion: editBaseLockVersion
+    })
+    editVisible.value = false
+    ElMessage.success('工单已更新')
+    await loadAll(false)
+  } catch (e) {
+    ElMessage.error(`更新失败：${errorText(e)}`)
+  } finally {
+    actionBusy.value = false
+  }
+}
+
+function openConfirm() {
+  if (!requireOperator()) return
+  confirmForm.reviewer = operator.value.trim()
+  confirmForm.comment = ''
+  confirmVisible.value = true
+}
+
+async function submitConfirm() {
+  if (!confirmForm.reviewer.trim()) {
+    ElMessage.warning('请填写确认人')
+    return
+  }
+  await runAction(async () => {
+    ticket.value = await confirmRootCause(ticketId.value, confirmForm.reviewer.trim(), confirmForm.comment)
+    confirmVisible.value = false
+  }, '已确认根因，工单进入 FIXING')
+}
+
+function openReinvestigate() {
+  if (!requireOperator()) return
+  reasonForm.operator = operator.value.trim()
+  reasonForm.reason = ''
+  reinvestigateVisible.value = true
+}
+
+async function submitReinvestigate() {
+  if (!reasonForm.operator.trim() || !reasonForm.reason.trim()) {
+    ElMessage.warning('请填写操作者与退回原因')
+    return
+  }
+  await runAction(async () => {
+    ticket.value = await reinvestigate(ticketId.value, reasonForm.operator.trim(), reasonForm.reason)
+    reinvestigateVisible.value = false
+  }, '已退回重新调查')
+}
+
+function openReject() {
+  if (!requireOperator()) return
+  reasonForm.operator = operator.value.trim()
+  reasonForm.reason = ''
+  rejectVisible.value = true
+}
+
+async function submitReject() {
+  if (!reasonForm.operator.trim() || !reasonForm.reason.trim()) {
+    ElMessage.warning('请填写操作者与驳回原因')
+    return
+  }
+  await runAction(async () => {
+    ticket.value = await rejectTicket(ticketId.value, reasonForm.operator.trim(), reasonForm.reason)
+    rejectVisible.value = false
+  }, '工单已驳回')
+}
+
+async function handleDelete() {
+  const op = requireOperator()
+  if (!op) return
+  try {
+    await ElMessageBox.confirm('确认删除该工单？（仅 OPEN 且无关联调查记录可逻辑删除）', '删除确认', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  actionBusy.value = true
+  try {
+    await deleteTicket(ticketId.value, op)
+    ElMessage.success('工单已删除')
+    router.push('/tickets')
+  } catch (e) {
+    ElMessage.error(`删除失败：${errorText(e)}`)
+  } finally {
+    actionBusy.value = false
+  }
+}
+
+watch(
+  () => route.params.id,
+  async () => {
+    if (pollTimer !== undefined) {
+      clearInterval(pollTimer)
+      pollTimer = undefined
+    }
+    ticket.value = null
+    audits.value = []
+    await loadAll(false)
+  }
+)
+
+onMounted(async () => {
+  await loadAll(false)
+})
+
+onUnmounted(() => {
+  unmounted = true
+  if (pollTimer !== undefined) {
+    clearInterval(pollTimer)
+    pollTimer = undefined
+  }
+})
+</script>
+
+<style scoped>
+.operator-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.operator-label {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.section-title {
+  font-weight: 600;
+}
+
+.hint-inline {
+  color: #909399;
+  font-size: 12px;
+}
+
+.text-block {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.comment-item {
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: #fafafa;
+}
+
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.comment-time {
+  color: #909399;
+  font-size: 12px;
+}
+
+.comment-body {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 13px;
+}
+</style>
