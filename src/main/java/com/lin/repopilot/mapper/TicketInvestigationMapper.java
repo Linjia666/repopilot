@@ -18,6 +18,12 @@ public interface TicketInvestigationMapper {
     @Select("SELECT * FROM ticket_investigation WHERE ticket_id = #{ticketId} ORDER BY id DESC LIMIT 1")
     TicketInvestigation findLatestByTicketId(@Param("ticketId") Long ticketId);
 
+    @Select("SELECT t.report_json FROM ticket_investigation ti "
+            + "JOIN investigation_task t ON t.id = ti.investigation_task_id "
+            + "WHERE ti.ticket_id = #{ticketId} AND t.status = 'CONCLUDED' AND t.report_json IS NOT NULL "
+            + "ORDER BY ti.id DESC LIMIT 1")
+    String findLatestConcludedReportJson(@Param("ticketId") Long ticketId);
+
     @Select("SELECT COUNT(*) FROM ticket_investigation WHERE ticket_id = #{ticketId}")
     int countByTicketId(@Param("ticketId") Long ticketId);
 

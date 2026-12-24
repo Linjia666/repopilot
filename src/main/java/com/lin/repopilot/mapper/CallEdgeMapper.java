@@ -2,6 +2,7 @@ package com.lin.repopilot.mapper;
 
 import com.lin.repopilot.model.dto.CallEdgeLineView;
 import com.lin.repopilot.model.dto.CallEdgeView;
+import com.lin.repopilot.model.dto.ResolvedCallEdge;
 import com.lin.repopilot.model.entity.CallEdge;
 import java.util.List;
 import org.apache.ibatis.annotations.Delete;
@@ -56,6 +57,44 @@ public interface CallEdgeMapper {
 
     @Select("SELECT COUNT(*) FROM call_edge e WHERE e.index_job_id = #{jobId} AND e.caller_symbol_id = #{symbolId}")
     long countCallees(@Param("jobId") Long jobId, @Param("symbolId") Long symbolId);
+
+    @Select("SELECT e.id AS id, e.caller_symbol_id AS callerSymbolId, e.callee_symbol_id AS calleeSymbolId, "
+            + "callerSym.qualified_name AS callerQualifiedName, callerFile.path AS callerFilePath, "
+            + "callerSym.start_line AS callerStartLine, callerSym.end_line AS callerEndLine, "
+            + "calleeSym.qualified_name AS calleeQualifiedName, calleeFile.path AS calleeFilePath, "
+            + "calleeSym.start_line AS calleeStartLine, calleeSym.end_line AS calleeEndLine, "
+            + "cf.path AS callFilePath, e.call_line AS callLine "
+            + "FROM call_edge e "
+            + "JOIN code_symbol callerSym ON callerSym.id = e.caller_symbol_id "
+            + "JOIN indexed_file callerFile ON callerFile.id = callerSym.file_id "
+            + "JOIN code_symbol calleeSym ON calleeSym.id = e.callee_symbol_id "
+            + "JOIN indexed_file calleeFile ON calleeFile.id = calleeSym.file_id "
+            + "JOIN indexed_file cf ON cf.id = e.call_file_id "
+            + "WHERE e.index_job_id = #{jobId} AND e.callee_symbol_id = #{symbolId} "
+            + "AND e.resolution_status = 'RESOLVED' "
+            + "AND e.caller_symbol_id IS NOT NULL AND e.callee_symbol_id IS NOT NULL "
+            + "ORDER BY cf.path, e.call_line, e.id LIMIT #{limit}")
+    List<ResolvedCallEdge> findResolvedCallers(@Param("jobId") Long jobId, @Param("symbolId") Long symbolId,
+                                              @Param("limit") int limit);
+
+    @Select("SELECT e.id AS id, e.caller_symbol_id AS callerSymbolId, e.callee_symbol_id AS calleeSymbolId, "
+            + "callerSym.qualified_name AS callerQualifiedName, callerFile.path AS callerFilePath, "
+            + "callerSym.start_line AS callerStartLine, callerSym.end_line AS callerEndLine, "
+            + "calleeSym.qualified_name AS calleeQualifiedName, calleeFile.path AS calleeFilePath, "
+            + "calleeSym.start_line AS calleeStartLine, calleeSym.end_line AS calleeEndLine, "
+            + "cf.path AS callFilePath, e.call_line AS callLine "
+            + "FROM call_edge e "
+            + "JOIN code_symbol callerSym ON callerSym.id = e.caller_symbol_id "
+            + "JOIN indexed_file callerFile ON callerFile.id = callerSym.file_id "
+            + "JOIN code_symbol calleeSym ON calleeSym.id = e.callee_symbol_id "
+            + "JOIN indexed_file calleeFile ON calleeFile.id = calleeSym.file_id "
+            + "JOIN indexed_file cf ON cf.id = e.call_file_id "
+            + "WHERE e.index_job_id = #{jobId} AND e.caller_symbol_id = #{symbolId} "
+            + "AND e.resolution_status = 'RESOLVED' "
+            + "AND e.caller_symbol_id IS NOT NULL AND e.callee_symbol_id IS NOT NULL "
+            + "ORDER BY cf.path, e.call_line, e.id LIMIT #{limit}")
+    List<ResolvedCallEdge> findResolvedCallees(@Param("jobId") Long jobId, @Param("symbolId") Long symbolId,
+                                                @Param("limit") int limit);
 
     @Select("SELECT call_line AS callLine, callee_name AS calleeName, resolution_status AS resolutionStatus "
             + "FROM call_edge WHERE index_job_id = #{jobId} AND call_file_id = #{fileId} "

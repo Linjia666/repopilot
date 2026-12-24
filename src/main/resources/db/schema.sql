@@ -401,3 +401,53 @@ CREATE TABLE IF NOT EXISTS ticket_business_module (
     CONSTRAINT fk_ticket_business_module_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE,
     CONSTRAINT fk_ticket_business_module_module FOREIGN KEY (module_id) REFERENCES business_module (id) ON DELETE RESTRICT
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS impact_analysis (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    repository_id BIGINT NOT NULL,
+    base_snapshot_id BIGINT NOT NULL,
+    base_index_job_id BIGINT NOT NULL,
+    generated_by VARCHAR(64) NOT NULL,
+    inference_status VARCHAR(24) NOT NULL DEFAULT 'NOT_REQUESTED',
+    model_name VARCHAR(100) NULL,
+    inference_error_code VARCHAR(48) NULL,
+    inference_error_message VARCHAR(500) NULL,
+    inference_note VARCHAR(1000) NULL,
+    inference_generated_at DATETIME NULL,
+    static_count INT NOT NULL DEFAULT 0,
+    inference_count INT NOT NULL DEFAULT 0,
+    confirmed_count INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_impact_analysis_ticket (ticket_id, id),
+    KEY idx_impact_analysis_status (inference_status),
+    CONSTRAINT fk_impact_analysis_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE,
+    CONSTRAINT fk_impact_analysis_repository FOREIGN KEY (repository_id) REFERENCES repository (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS impact_item (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    analysis_id BIGINT NOT NULL,
+    item_status VARCHAR(24) NOT NULL,
+    category VARCHAR(32) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    detail VARCHAR(2000) NULL,
+    evidence_file VARCHAR(500) NULL,
+    evidence_start_line INT NULL,
+    evidence_end_line INT NULL,
+    evidence_index_job_id BIGINT NULL,
+    evidence_ref VARCHAR(500) NULL,
+    related_module_id BIGINT NULL,
+    related_module_name VARCHAR(100) NULL,
+    related_asset_id BIGINT NULL,
+    related_asset_name VARCHAR(200) NULL,
+    confirmed_by VARCHAR(64) NULL,
+    confirmed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_impact_item_analysis (analysis_id, id),
+    KEY idx_impact_item_status (analysis_id, item_status),
+    CONSTRAINT fk_impact_item_analysis FOREIGN KEY (analysis_id) REFERENCES impact_analysis (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

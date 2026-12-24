@@ -704,3 +704,69 @@ export interface BusinessModuleImportReportView {
   failed: number
   items: ImportItemResultView[]
 }
+
+// ---------- Phase 8: impact analysis ----------
+
+export type ImpactInferenceStatus =
+  | 'NOT_REQUESTED'
+  | 'PENDING'
+  | 'GENERATING'
+  | 'READY'
+  | 'FAILED'
+  | 'SKIPPED_NO_LLM'
+
+export type ImpactItemStatus = 'STATIC_FACT' | 'LLM_INFERENCE' | 'HUMAN_CONFIRMED'
+
+export type ImpactCategory =
+  | 'MODULE'
+  | 'API'
+  | 'DATA_TABLE'
+  | 'PROCESS'
+  | 'DOC_LINK'
+  | 'UPSTREAM'
+  | 'DOWNSTREAM'
+  | 'TEST_FILE'
+  | 'CONFIG_FILE'
+  | 'RISK'
+
+export interface ImpactItemView {
+  id: number
+  analysisId: number
+  itemStatus: ImpactItemStatus | string
+  category: ImpactCategory | string
+  title: string
+  detail: string | null
+  evidenceFile: string | null
+  evidenceStartLine: number | null
+  evidenceEndLine: number | null
+  evidenceIndexJobId: number | null
+  evidenceRef: string | null
+  relatedModuleId: number | null
+  relatedModuleName: string | null
+  relatedAssetId: number | null
+  relatedAssetName: string | null
+  confirmedBy: string | null
+  confirmedAt: string | null
+}
+
+export interface ImpactAnalysisView {
+  id: number
+  ticketId: number
+  repositoryId: number
+  baseSnapshotId: number
+  baseSnapshotCommitSha: string | null
+  baseIndexJobId: number
+  generatedBy: string
+  inferenceStatus: ImpactInferenceStatus | string
+  modelName: string | null
+  inferenceErrorCode: string | null
+  inferenceErrorMessage: string | null
+  inferenceNote: string | null
+  inferenceGeneratedAt: string | null
+  staticCount: number
+  inferenceCount: number
+  confirmedCount: number
+  createdAt: string
+  updatedAt: string
+  items: ImpactItemView[]
+}

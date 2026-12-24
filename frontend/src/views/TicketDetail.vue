@@ -204,6 +204,255 @@
         </el-table>
       </el-card>
 
+      <el-card shadow="never" style="margin-bottom: 16px" id="impact-analysis-card">
+        <template #header>
+          <div class="card-head">
+            <span class="section-title">
+              影响范围分析
+              <template v-if="impact">
+                （静态事实 {{ staticItems.length }} · 模型推断 {{ inferenceItems.length }}）
+              </template>
+            </span>
+            <span class="hint-inline">
+              静态事实仅来自确定性代码分析；模型推断单独标注；不注入调查提示词、不作为证据
+            </span>
+          </div>
+        </template>
+
+        <div class="toolbar" style="margin-bottom: 8px">
+          <el-button type="primary" :loading="impactBusy" @click="handleGenerateImpact">
+            生成影响分析（静态）
+          </el-button>
+          <el-button
+            :loading="inferenceBusy"
+            :disabled="
+              !impact || impact.inferenceStatus === 'PENDING' || impact.inferenceStatus === 'GENERATING'
+            "
+            @click="handleRequestInference"
+          >
+            生成模型推断（可选）
+          </el-button>
+          <el-button :loading="impactLoading" @click="loadImpact(false)">刷新</el-button>
+          <span v-if="impact" class="hint-inline">
+            基准快照 #{{ impact.baseSnapshotId }}（{{ impact.baseSnapshotCommitSha ?? '-' }}） · 基准索引 job
+            {{ impact.baseIndexJobId }} · 生成人 {{ impact.generatedBy }} · {{ impact.createdAt }}
+          </span>
+        </div>
+
+        <el-alert v-if="impactError" type="error" show-icon :closable="false" style="margin-bottom: 8px">
+          <template #title>
+            <span>{{ impactError }}</span>
+            <el-button size="small" type="danger" plain style="margin-left: 12px" @click="loadImpact(false)">
+              重试
+            </el-button>
+          </template>
+        </el-alert>
+        <div v-else-if="impactLoading && !impact" class="hint-inline">正在加载影响分析…</div>
+        <el-alert
+          v-else-if="!impact"
+          type="info"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 8px"
+          title="尚未生成影响分析（或尚未关联业务模块 / 快照索引未就绪）。点击「生成影响分析（静态）」基于基准索引与确定性映射产出静态事实，不依赖模型。"
+        />
+        <template v-else>
+          <div class="section-title" style="margin-bottom: 4px">
+            静态事实（{{ staticItems.length }}）
+          </div>
+          <div class="hint-inline" style="margin-bottom: 6px">
+            仅来自基准索引中 RESOLVED 调用边（上下游调用方 / 被调用方）、工单关联模块与模块资产（API / 数据表 /
+            流程 / 文档）映射、测试与配置路径匹配；UNRESOLVED 边不列入；不注入调查提示词、不作为证据。
+          </div>
+          <el-table
+            :data="staticItems"
+            border
+            stripe
+            size="small"
+            empty-text="暂无静态事实（需先关联业务模块并完成快照索引）"
+          >
+            <el-table-column label="类别" width="110">
+              <template #default="{ row }">
+                <el-tag size="small" :type="impactCategoryTag(row.category)">
+                  {{ impactCategoryLabel(row.category) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="标题" min-width="210">
+              <template #default="{ row }"><span class="impact-title">{{ row.title }}</span></template>
+            </el-table-column>
+            <el-table-column label="说明" min-width="250">
+              <template #default="{ row }"><span class="impact-detail">{{ row.detail ?? '-' }}</span></template>
+            </el-table-column>
+            <el-table-column label="证据位置" min-width="220">
+              <template #default="{ row }">
+                <template v-if="row.evidenceFile">
+                  <span class="mono impact-evidence">
+                    {{ row.evidenceFile
+                    }}<template v-if="row.evidenceStartLine != null">:{{ row.evidenceStartLine }}</template
+                    ><template
+                      v-if="
+                        row.evidenceStartLine != null &&
+                        row.evidenceEndLine != null &&
+                        row.evidenceEndLine !== row.evidenceStartLine
+                      "
+                      >-{{ row.evidenceEndLine }}</template
+                    >
+                  </span>
+                  <div v-if="row.evidenceIndexJobId != null" class="hint-inline">
+                    索引 job {{ row.evidenceIndexJobId }}
+                  </div>
+                </template>
+                <template v-else-if="row.evidenceRef">
+                  <span class="mono impact-evidence">{{ row.evidenceRef }}</span>
+                  <div v-if="row.evidenceIndexJobId != null" class="hint-inline">
+                    索引 job {{ row.evidenceIndexJobId }}
+                  </div>
+                </template>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="相关模块 / 资产" min-width="150">
+              <template #default="{ row }">
+                <div v-if="row.relatedModuleName">
+                  {{ row.relatedModuleName }}
+                  <span class="hint-inline">#{{ row.relatedModuleId }}</span>
+                </div>
+                <div v-if="row.relatedAssetName">
+                  {{ row.relatedAssetName }}
+                  <span class="hint-inline">#{{ row.relatedAssetId }}</span>
+                </div>
+                <span v-if="!row.relatedModuleName && !row.relatedAssetName">-</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="96">
+              <template #default="{ row }">
+                <el-tag size="small" :type="impactItemStatusTag(row.itemStatus)">
+                  {{ impactItemStatusLabel(row.itemStatus) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <el-divider />
+
+          <div class="card-head" style="margin-bottom: 4px">
+            <div class="section-title">模型推断（{{ inferenceItems.length }}）</div>
+            <div class="impact-meta">
+              <el-tag size="small" :type="inferenceStatusTag(impact.inferenceStatus)">
+                {{ inferenceStatusLabel(impact.inferenceStatus) }}
+              </el-tag>
+              <span class="hint-inline">状态码：{{ impact.inferenceStatus }}</span>
+              <span v-if="impact.modelName" class="hint-inline">模型：{{ impact.modelName }}</span>
+              <span v-if="impact.inferenceGeneratedAt" class="hint-inline">
+                生成时间：{{ impact.inferenceGeneratedAt }}
+              </span>
+              <span class="hint-inline">
+                推断项 {{ impact.inferenceCount }} · 已确认 {{ impact.confirmedCount }}
+              </span>
+            </div>
+          </div>
+          <div class="hint-inline" style="margin-bottom: 6px">
+            LLM_INFERENCE 仅为模型推断，非确定性事实；人工点击「确认为事实」后转为 HUMAN_CONFIRMED
+            并记录确认人（确认后仍留在本分区，不并入静态事实）。
+          </div>
+          <el-alert
+            v-if="impact.inferenceStatus === 'FAILED'"
+            type="error"
+            show-icon
+            :closable="false"
+            style="margin-bottom: 6px"
+          >
+            <template #title>
+              模型推断失败：<span class="mono">{{ impact.inferenceErrorCode ?? '-' }}</span>
+              - {{ impact.inferenceErrorMessage ?? '（无详细信息）' }}（未生成推断项，静态事实保持不变）
+            </template>
+          </el-alert>
+          <el-alert
+            v-else-if="impact.inferenceStatus === 'SKIPPED_NO_LLM'"
+            type="warning"
+            show-icon
+            :closable="false"
+            style="margin-bottom: 6px"
+            title="未配置模型（SKIPPED_NO_LLM）：未调用模型，未生成任何推断项；静态事实保持不变。"
+          />
+          <el-alert
+            v-else-if="impact.inferenceStatus === 'PENDING' || impact.inferenceStatus === 'GENERATING'"
+            type="info"
+            show-icon
+            :closable="false"
+            style="margin-bottom: 6px"
+            title="模型推断在后台生成中，页面每 2 秒自动刷新直至完成或失败；静态事实保持不变。"
+          />
+          <div v-if="impact.inferenceNote" class="hint-inline" style="margin-bottom: 6px">
+            推断校验说明：{{ impact.inferenceNote }}
+          </div>
+          <el-table :data="inferenceItems" border stripe size="small" :empty-text="inferenceEmptyText">
+            <el-table-column label="类别" width="110">
+              <template #default="{ row }">
+                <el-tag size="small" :type="impactCategoryTag(row.category)">
+                  {{ impactCategoryLabel(row.category) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="标题" min-width="200">
+              <template #default="{ row }"><span class="impact-title">{{ row.title }}</span></template>
+            </el-table-column>
+            <el-table-column label="说明" min-width="250">
+              <template #default="{ row }"><span class="impact-detail">{{ row.detail ?? '-' }}</span></template>
+            </el-table-column>
+            <el-table-column label="引用位置" min-width="200">
+              <template #default="{ row }">
+                <template v-if="row.evidenceFile">
+                  <span class="mono impact-evidence">
+                    {{ row.evidenceFile
+                    }}<template v-if="row.evidenceStartLine != null">:{{ row.evidenceStartLine }}</template
+                    ><template
+                      v-if="
+                        row.evidenceStartLine != null &&
+                        row.evidenceEndLine != null &&
+                        row.evidenceEndLine !== row.evidenceStartLine
+                      "
+                      >-{{ row.evidenceEndLine }}</template
+                    >
+                  </span>
+                  <div v-if="row.evidenceIndexJobId != null" class="hint-inline">
+                    索引 job {{ row.evidenceIndexJobId }}
+                  </div>
+                </template>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态 / 确认" min-width="170">
+              <template #default="{ row }">
+                <el-tag size="small" :type="impactItemStatusTag(row.itemStatus)">
+                  {{ impactItemStatusLabel(row.itemStatus) }}
+                </el-tag>
+                <div v-if="row.itemStatus === 'HUMAN_CONFIRMED'" class="hint-inline">
+                  确认人 {{ row.confirmedBy ?? '-' }}<template v-if="row.confirmedAt"> · {{ row.confirmedAt }}</template>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="120">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.itemStatus === 'LLM_INFERENCE'"
+                  size="small"
+                  type="primary"
+                  plain
+                  :loading="confirmingItemId === row.id"
+                  :disabled="confirmingItemId != null && confirmingItemId !== row.id"
+                  @click="handleConfirmImpactItem(row)"
+                >
+                  确认为事实
+                </el-button>
+                <span v-else class="hint-inline">无需确认</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </el-card>
+
       <el-card shadow="never" style="margin-bottom: 16px">
         <template #header>
           <span class="section-title">评论（{{ ticket.comments.length }}）</span>
@@ -421,6 +670,13 @@ import {
   listBusinessModules,
   unlinkTicketModule
 } from '../api/businessModules'
+import { ApiError } from '../api/http'
+import {
+  confirmImpactInferenceItem,
+  generateImpactAnalysis,
+  getLatestImpactAnalysis,
+  requestImpactInference
+} from '../api/impactAnalysis'
 import {
   addComment,
   confirmRootCause,
@@ -434,6 +690,8 @@ import {
 } from '../api/tickets'
 import type {
   BusinessModuleSummaryView,
+  ImpactAnalysisView,
+  ImpactItemView,
   RepositoryView,
   SnapshotView,
   TicketAuditView,
@@ -443,6 +701,14 @@ import type {
   TicketBusinessModuleView
 } from '../api/types'
 import { errorText } from '../utils/format'
+import {
+  impactCategoryLabel,
+  impactCategoryTag,
+  impactItemStatusLabel,
+  impactItemStatusTag,
+  inferenceStatusLabel,
+  inferenceStatusTag
+} from '../utils/impact'
 import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
 
 const route = useRoute()
@@ -481,6 +747,13 @@ const linkCandidates = ref<BusinessModuleSummaryView[]>([])
 const linkLoading = ref(false)
 const linkError = ref('')
 
+const impact = ref<ImpactAnalysisView | null>(null)
+const impactError = ref('')
+const impactLoading = ref(false)
+const impactBusy = ref(false)
+const inferenceBusy = ref(false)
+const confirmingItemId = ref<number | null>(null)
+
 const confirmVisible = ref(false)
 const confirmForm = reactive({ reviewer: '', comment: '' })
 const reinvestigateVisible = ref(false)
@@ -488,6 +761,7 @@ const rejectVisible = ref(false)
 const reasonForm = reactive({ operator: '', reason: '' })
 
 let pollTimer: ReturnType<typeof setInterval> | undefined
+let impactPollTimer: ReturnType<typeof setInterval> | undefined
 let unmounted = false
 let editBaseLockVersion = 0
 
@@ -495,6 +769,22 @@ const latest = computed(() => ticket.value?.latestInvestigation ?? null)
 // Keep polling for the whole INVESTIGATING phase: after the task reaches CONCLUDED the ticket
 // is only advanced to WAITING_REVIEW by the reconcile job, which the page must observe.
 const shouldPoll = computed(() => ticket.value?.status === 'INVESTIGATING')
+
+const staticItems = computed(() =>
+  (impact.value?.items ?? []).filter((item) => item.itemStatus === 'STATIC_FACT')
+)
+const inferenceItems = computed(() =>
+  (impact.value?.items ?? []).filter(
+    (item) => item.itemStatus === 'LLM_INFERENCE' || item.itemStatus === 'HUMAN_CONFIRMED'
+  )
+)
+const inferenceEmptyText = computed(() => {
+  const status = impact.value?.inferenceStatus
+  if (status === 'SKIPPED_NO_LLM') return '未配置模型，未生成任何推断项（静态事实保持不变）'
+  if (status === 'FAILED') return '模型推断失败，未生成任何推断项（静态事实保持不变）'
+  if (status === 'PENDING' || status === 'GENERATING') return '模型推断生成中，完成后自动刷新'
+  return '尚未生成模型推断（可选）'
+})
 
 watch(operator, (value) => {
   localStorage.setItem('repopilot.operator', value)
@@ -560,6 +850,11 @@ async function loadAll(silent: boolean) {
     }
     ticket.value = detail
     audits.value = auditList
+    // Only load on explicit (non-polling) refreshes: silent ticket polls must not add extra
+    // impact-analysis requests; in-flight inference has its own 2s polling timer.
+    if (!silent) {
+      void loadImpact(false)
+    }
   } catch (e) {
     if (!silent && !unmounted) {
       loadError.value = `加载工单失败：${errorText(e)}`
@@ -571,6 +866,150 @@ async function loadAll(silent: boolean) {
     if (!unmounted) {
       schedulePolling()
     }
+  }
+}
+
+function clearImpactPolling() {
+  if (impactPollTimer !== undefined) {
+    clearInterval(impactPollTimer)
+    impactPollTimer = undefined
+  }
+}
+
+function scheduleImpactPolling() {
+  clearImpactPolling()
+  if (unmounted) {
+    return
+  }
+  const status = impact.value?.inferenceStatus
+  if (
+    impactError.value === '' &&
+    impact.value != null &&
+    (status === 'PENDING' || status === 'GENERATING')
+  ) {
+    impactPollTimer = setInterval(() => {
+      void loadImpact(true)
+    }, 2000)
+  }
+}
+
+async function loadImpact(silent: boolean) {
+  const id = ticketId.value
+  if (!Number.isFinite(id) || id <= 0) {
+    return
+  }
+  if (!silent) {
+    impactLoading.value = true
+  }
+  try {
+    const view = await getLatestImpactAnalysis(id)
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    impact.value = view
+    impactError.value = ''
+  } catch (e) {
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    if (e instanceof ApiError && e.code === 'IMPACT_ANALYSIS_NOT_FOUND') {
+      impact.value = null
+      impactError.value = ''
+    } else {
+      // Keep the previous analysis hidden behind the error alert: do not render an empty
+      // state that would falsely claim no impact analysis exists.
+      impactError.value = `加载影响分析失败：${errorText(e)}`
+    }
+  } finally {
+    if (!silent) {
+      impactLoading.value = false
+    }
+    if (!unmounted && id === ticketId.value) {
+      scheduleImpactPolling()
+    }
+  }
+}
+
+async function handleGenerateImpact() {
+  const op = requireOperator()
+  if (!op) return
+  const id = ticketId.value
+  impactBusy.value = true
+  try {
+    const view = await generateImpactAnalysis(id, op)
+    if (unmounted || id !== ticketId.value) return
+    impact.value = view
+    impactError.value = ''
+    ElMessage.success('已生成影响分析（静态事实）')
+    scheduleImpactPolling()
+    await loadAll(false)
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`生成影响分析失败：${errorText(e)}`)
+    }
+  } finally {
+    impactBusy.value = false
+  }
+}
+
+async function handleRequestInference() {
+  const op = requireOperator()
+  if (!op) return
+  const current = impact.value
+  if (!current) {
+    ElMessage.warning('请先生成影响分析（静态）')
+    return
+  }
+  const id = ticketId.value
+  inferenceBusy.value = true
+  try {
+    const view = await requestImpactInference(current.id, op)
+    if (unmounted || id !== ticketId.value) return
+    impact.value = view
+    impactError.value = ''
+    if (view.inferenceStatus === 'SKIPPED_NO_LLM') {
+      ElMessage.warning('未配置模型：已跳过推断，未生成任何推断项；静态事实保持不变')
+    } else if (view.inferenceStatus === 'FAILED') {
+      ElMessage.error(`模型推断失败：${view.inferenceErrorMessage ?? view.inferenceErrorCode ?? '未知原因'}`)
+    } else if (view.inferenceStatus === 'READY') {
+      ElMessage.success('模型推断结果已就绪')
+    } else {
+      ElMessage.success('已提交模型推断，页面将自动刷新结果')
+    }
+    scheduleImpactPolling()
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`请求模型推断失败：${errorText(e)}`)
+    }
+  } finally {
+    inferenceBusy.value = false
+  }
+}
+
+async function handleConfirmImpactItem(row: ImpactItemView) {
+  const op = requireOperator()
+  if (!op) return
+  const current = impact.value
+  if (!current) return
+  if (row.itemStatus !== 'LLM_INFERENCE') {
+    ElMessage.warning('仅模型推断项可人工确认')
+    return
+  }
+  const id = ticketId.value
+  confirmingItemId.value = row.id
+  try {
+    const view = await confirmImpactInferenceItem(current.id, row.id, op)
+    if (unmounted || id !== ticketId.value) return
+    impact.value = view
+    impactError.value = ''
+    ElMessage.success('已将推断项确认为人工确认事实')
+    await loadAll(false)
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`确认失败：${errorText(e)}`)
+    }
+  } finally {
+    confirmingItemId.value = null
   }
 }
 
@@ -859,8 +1298,11 @@ watch(
       clearInterval(pollTimer)
       pollTimer = undefined
     }
+    clearImpactPolling()
     ticket.value = null
     audits.value = []
+    impact.value = null
+    impactError.value = ''
     await loadAll(false)
   }
 )
@@ -871,6 +1313,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   unmounted = true
+  clearImpactPolling()
   if (pollTimer !== undefined) {
     clearInterval(pollTimer)
     pollTimer = undefined
@@ -946,5 +1389,25 @@ onUnmounted(() => {
   word-break: break-word;
   font-family: inherit;
   font-size: 13px;
+}
+
+.impact-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.impact-title {
+  word-break: break-all;
+}
+
+.impact-detail {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.impact-evidence {
+  word-break: break-all;
 }
 </style>

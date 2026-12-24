@@ -23,6 +23,9 @@ public interface BusinessModuleMapper {
     @Select("SELECT * FROM business_module WHERE repository_id = #{repositoryId} AND name = #{name}")
     BusinessModule findByRepositoryIdAndName(@Param("repositoryId") Long repositoryId, @Param("name") String name);
 
+    @Select("SELECT * FROM business_module WHERE repository_id = #{repositoryId} ORDER BY id ASC")
+    List<BusinessModule> findByRepositoryId(@Param("repositoryId") Long repositoryId);
+
     @Update("UPDATE business_module SET name = #{m.name}, summary = #{m.summary}, description = #{m.description}, "
             + "owner = #{m.owner}, updated_by = #{m.updatedBy}, lock_version = lock_version + 1 "
             + "WHERE id = #{m.id} AND lock_version = #{expectedLockVersion}")

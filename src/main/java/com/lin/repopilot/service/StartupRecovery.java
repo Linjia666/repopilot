@@ -3,6 +3,7 @@ package com.lin.repopilot.service;
 import com.lin.repopilot.mapper.CallEdgeMapper;
 import com.lin.repopilot.mapper.CloneJobMapper;
 import com.lin.repopilot.mapper.CodeSymbolMapper;
+import com.lin.repopilot.mapper.ImpactAnalysisMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
 import com.lin.repopilot.mapper.InvestigationTaskMapper;
@@ -44,6 +45,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
     private final InvestigationTaskMapper investigationTaskMapper;
     private final PatchSuggestionMapper patchSuggestionMapper;
     private final PatchValidationMapper patchValidationMapper;
+    private final ImpactAnalysisMapper impactAnalysisMapper;
     private final TransactionTemplate transactionTemplate;
 
     public StartupRecovery(CloneJobMapper cloneJobMapper, SnapshotMapper snapshotMapper,
@@ -52,6 +54,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
                            CallEdgeMapper callEdgeMapper, InvestigationTaskMapper investigationTaskMapper,
                            PatchSuggestionMapper patchSuggestionMapper,
                            PatchValidationMapper patchValidationMapper,
+                           ImpactAnalysisMapper impactAnalysisMapper,
                            PlatformTransactionManager transactionManager) {
         this.cloneJobMapper = cloneJobMapper;
         this.snapshotMapper = snapshotMapper;
@@ -63,6 +66,7 @@ public class StartupRecovery implements SmartInitializingSingleton {
         this.investigationTaskMapper = investigationTaskMapper;
         this.patchSuggestionMapper = patchSuggestionMapper;
         this.patchValidationMapper = patchValidationMapper;
+        this.impactAnalysisMapper = impactAnalysisMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -106,6 +110,12 @@ public class StartupRecovery implements SmartInitializingSingleton {
                 "服务重启导致沙箱验证中断，未完成的验证已作废", now);
         if (failedValidations > 0) {
             log.warn("Marked {} stale patch validations as FAILED on startup", failedValidations);
+        }
+        int failedInferences = impactAnalysisMapper.failStaleInference(
+                "服务重启导致模型推断中断，静态事实保留");
+        if (failedInferences > 0) {
+            log.warn("Marked {} stale impact analyses as FAILED (model inference interrupted); static facts kept",
+                    failedInferences);
         }
         return indexJobMapper.failStaleJobs(
                 "服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理", now);

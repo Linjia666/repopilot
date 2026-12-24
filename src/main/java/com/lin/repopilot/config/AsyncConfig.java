@@ -64,6 +64,19 @@ public class AsyncConfig {
         return executor;
     }
 
+    @Bean("impactExecutor")
+    public ThreadPoolTaskExecutor impactExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(2);
+        executor.setThreadNamePrefix("impact-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
+
     @Bean("sandboxExecutor")
     public ThreadPoolTaskExecutor sandboxExecutor(AppProperties properties) {
         AppProperties.Sandbox sandbox = properties.getSandbox();

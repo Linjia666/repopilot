@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。第 8 期实现「影响范围分析」（`impact_analysis` / `impact_item` 两张新表；以工单自身快照的最新 SUCCESS 索引为基准，从工单关联业务模块代码关联与最新 CONCLUDED 调查报告证据出发，**只沿 `RESOLVED` 调用边**做上游调用方/下游被调用方 BFS（深度 ≤3、每方向 ≤100 条），产出受影响业务模块（含代码关联命中受影响符号的其它模块）、API/数据表/流程/文档资产、相关测试与配置文件的静态事实，每条附文件/行/基准索引 job 证据或业务引用（无可解析代码位置时不伪造位置）；可选异步 LLM 推断只产出单独标注的 `LLM_INFERENCE` 项（默认 `glm-4-flash`，无 `BIGMODEL_API_KEY` 时标记 `SKIPPED_NO_LLM` 不伪造），输出经类别/长度/路径/行号校验与脱敏、丢弃伪造或越界引用并记 note，失败不触碰静态事实；仅 `LLM_INFERENCE` 可由人工确认转为 `HUMAN_CONFIRMED` 并记录确认人与只追加审计，确认后仍留在模型推断分区；影响分析只展示，不注入调查提示词、不作为调查证据，静态事实只来自确定性代码与索引映射）。
 
 ## 技术栈
 
@@ -30,7 +30,7 @@ RepoPilot/
 ├─ src/main/java/com/lin/repopilot/
 │  ├─ common/                     ApiResponse、ErrorCode、BizException、全局异常处理
 │  ├─ config/                     AppProperties、克隆/索引/调查线程池、ProxyConfig
-│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch / tickets / business-modules / ticket-modules 接口
+│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch / tickets / business-modules / ticket-modules / impact-analysis 接口
 │  ├─ service/                    UrlValidator、GitHubApiClient、RepositoryService、
 │  │                              CloneWorker、WorkspaceManager、GitTreeInspector、
 │  │                              FileTreeService、SensitiveRules、Languages、TextLines、
@@ -46,20 +46,21 @@ RepoPilot/
 │  │                              TicketStateMachine、TicketTextProcessor、TicketAuditService、
 │  │                              TicketService、TicketWorkflowService、TicketReconcileJob、
 │  │                              BusinessContextSupport、BusinessModuleService、BusinessModuleImportService、
-│  │                              TicketModuleLinkService
-│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule）
+│  │                              TicketModuleLinkService、ImpactStaticAnalyzer、ImpactAnalysisService、
+│  │                              ImpactInferenceService、ImpactInferenceWorker
+│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule/ImpactAnalysis/ImpactItem）
 │  └─ model/                      entity / dto
 ├─ docker/sandbox/Dockerfile      沙箱镜像派生文件（maven:3.9-eclipse-temurin-17 + git，USER 1000:1000）
-├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller、业务模块服务/导入/工单关联审计/Controller）
+├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller、业务模块服务/导入/工单关联审计/Controller、影响分析静态分析/编排/推断/Controller）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
 │     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation / TicketList / TicketDetail / BusinessModuleList / BusinessModuleDetail
 │     ├─ components/              SourceViewer（纯文本源码查看器）
-│     ├─ utils/                   ticket.ts / business.ts（枚举标签与校验状态文案）
-│     └─ api/                     http / repositories / investigations / tickets / businessModules / types
+│     ├─ utils/                   ticket.ts / business.ts / impact.ts（枚举标签、推断状态与校验状态文案）
+│     └─ api/                     http / repositories / investigations / tickets / businessModules / impactAnalysis / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md）
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）与第 7 期（24-28）截图
+├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md）
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）与第 8 期（29-32）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -130,6 +131,7 @@ npm run dev
 - 工作区：清理 `workspace/snapshots/` 下没有被任何快照记录引用的孤儿目录（含只读的 `.git` 对象文件）。
 - 调查：遗留的 `PENDING/INVESTIGATING` 调查任务保留任务与已记录步骤，标记为 `FAILED`（`error_code='INVESTIGATION_FAILED'`，说明“服务重启导致调查任务中断，未完成的调查已作废，已记录的步骤保留”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻，计数器保留。
 - 修复建议：遗留的 `PENDING/GENERATING` `patch_suggestion` 记录标记为 `FAILED`（`error_code='PATCH_FAILED'`，说明“服务重启导致修复建议生成中断，未完成的生成已作废”），`duration_ms` 置 `NULL`，`finished_at` 记为恢复时刻；已有 JSON/diff 列保持原值（中断记录本应为 `NULL`），不产出假 diff。
+- 影响分析推断：遗留的 `PENDING/GENERATING` `impact_analysis` 记录标记为 `FAILED`（`inference_error_code='INFERENCE_FAILED'`，`inference_error_message` 与 `inference_note` 均写入“服务重启导致模型推断中断，静态事实保留”），静态事实项（`STATIC_FACT`）保持原样、不清除不重建。
 - 沙箱验证：遗留的 `PENDING/RUNNING` `patch_validation` 记录标记为 `FAILED`（`error_code='SANDBOX_INTERRUPTED'`，说明“服务重启导致沙箱验证中断，未完成的验证已作废”），`finished_at` 记为恢复时刻。容器名为随机 UUID 且未落库，启动时不按名清理遗留容器；运行中的容器由 `--rm`、固定脚本内 `timeout` 与进程退出时 `finally` 的 `docker rm -f` 兜底，进程被强杀等极端情况下可能残留容器，可用 `docker ps -a --filter label=repopilot.sandbox=true` 人工清理（未实机验证）。
 
 ## 代码理解与索引
@@ -609,6 +611,66 @@ npm run dev
 
 完整原始结果、双轴评审与未实测清单见 [`docs/evaluation/phase7-business-context.md`](docs/evaluation/phase7-business-context.md)。
 
+## 影响范围分析（第 8 期）
+
+本期在工单中心之上增加「影响范围分析」：以工单自身快照的最新 `SUCCESS` 索引为基准，从工单关联业务模块的代码关联与最新 `CONCLUDED` 调查报告证据出发，做**确定性静态影响分析**，并可选附加 **LLM 推断**。核心边界：**事实 / 推断分离**——静态事实只来自确定性代码与索引映射（`RESOLVED` 调用边、模块资产映射、代码关联命中、测试/配置路径匹配），`UNRESOLVED` 调用边既不遍历也不作为事实；LLM 只产出单独标注的 `LLM_INFERENCE` 项，经人工确认才转 `HUMAN_CONFIRMED` 并记录确认人，确认后仍留在模型推断分区；影响分析**不注入调查提示词、不作为调查证据**；不修改工单状态机与 `lock_version`；不引入消息队列/向量库/图数据库/RBAC；不改 `application.properties` / `pom.xml` / `frontend/package.json`；不做 git 写操作。
+
+### 两表与模型
+
+- 新增表（均 `CREATE TABLE IF NOT EXISTS` 追加到 `schema.sql` 末尾，**未 ALTER 既有表**）：
+  - `impact_analysis`：`ticket_id` / `repository_id` 外键级联、基准 `base_snapshot_id` 与 `base_index_job_id`、`generated_by`、`inference_status`（默认 `NOT_REQUESTED`）、`model_name`、`inference_error_code / inference_error_message / inference_note(1000) / inference_generated_at`、`static_count / inference_count / confirmed_count`、时间戳；索引 `(ticket_id, id)`、`(inference_status)`。
+  - `impact_item`：`analysis_id` 外键级联、`item_status`（`STATIC_FACT / LLM_INFERENCE / HUMAN_CONFIRMED`）、`category`、`title(200)`、`detail(2000)`、证据列（`evidence_file(500) / evidence_start_line / evidence_end_line / evidence_index_job_id / evidence_ref(500)`）、业务关联列（`related_module_id / related_module_name(100) / related_asset_id / related_asset_name(200)`）、`confirmed_by / confirmed_at`、`created_at`；索引 `(analysis_id, id)`、`(analysis_id, item_status)`。**不存 `code_symbol.id`，模块/资产引用不建外键**。
+- 新增错误码：`IMPACT_ANALYSIS_NOT_FOUND(404)`、`IMPACT_ITEM_NOT_FOUND(404)`、`IMPACT_ITEM_NOT_CONFIRMABLE(409)`。
+- 生成静态分析：`operator` 必填；工单须存在且未逻辑删除；无快照或快照不属工单仓库 → `409 TICKET_NOT_READY`；无可用 `SUCCESS` 索引 → `409 INDEX_NOT_READY`。**工单/快照校验与基准索引读取、静态分析在同一只读事务内完成**（保证 `indexed_file`/`code_symbol`/`call_edge` 来自同一一致性快照），随后在读写事务内插入 `impact_analysis`（`NOT_REQUESTED`）+ 批量插入 `STATIC_FACT` 项 + 重算计数 + 审计 `IMPACT_ANALYSIS_GENERATED`（`entity_type=IMPACT_ANALYSIS, entity_id=analysisId, from_state=to_state=工单当前状态, actor=operator, detail={analysisId,baseSnapshotId,baseIndexJobId,staticCount,inferenceStatus}`）；工单状态与 `lock_version` 不变。
+
+### 基准、起点与静态遍历
+
+- 基准 = 工单 `snapshot_id` 对应快照的最新 `SUCCESS` 索引任务；只读该 job 的 `indexed_file` 与符号/调用边，不读取源码文件内容。
+- 种子起点：① 工单同仓库已关联业务模块的 `business_code_ref`，按 `file_path + qualified_name` 查询基准索引符号（**不信任缓存 `validation_status`**）；② 最新 `CONCLUDED` 调查报告的 `report_json.evidence`（只取 `evidence`，忽略 `rejectedEvidence`；JSON 解析失败视为无证据不报 500；按文件 + 行范围 `findOverlappingInFile` 匹配基准符号；种子上限 200）。
+- 调用边只走 `resolution_status='RESOLVED' AND caller_symbol_id IS NOT NULL AND callee_symbol_id IS NOT NULL`（专用 Mapper 查询 `findResolvedCallers / findResolvedCallees`；旧未过滤方法不使用，单测有 SQL 注解与 never-called 断言）。
+- 上游（调用方）先于下游（被调用方）BFS：深度 ≤3、每方向 ≤100 条、每符号边 ≤200、访问符号上限 500；`emitted` 去重（同一符号只保留首次证据）；种子不因被到达而重复列为 `DOWNSTREAM`，但种子作为调用方仍可列为 `UPSTREAM`。
+- 受影响符号 = 种子 ∪ 到达符号；同仓库其它模块的代码关联按 `file_path + qualified_name` 命中受影响符号时也列为 `MODULE`（detail「代码关联命中受影响符号：…」）；工单关联模块 detail「工单关联业务模块：summary（负责人：owner）」。
+- 分析顺序固定：`MODULE → API/DATA_TABLE/PROCESS/DOC_LINK 资产 → UPSTREAM → DOWNSTREAM → TEST_FILE → CONFIG_FILE`；按 `(category,title,evidenceFile,evidenceStartLine,evidenceRef)` 去重；所有文本经 `TicketTextProcessor` 清理控制字符 + 密钥脱敏并截断（title 200、detail 2000、evidence_file 500、evidence_ref 500）。
+
+### 静态类别与证据规则
+
+- 每个静态事实都附证据位置：代码/测试/配置文件给出 `evidence_file + 行范围 + 基准 index_job_id`（行号来自基准索引）；模块/资产优先取所属模块首个可在基准索引解析的 `code_ref` 符号行作为代表性位置，若模块无任何可解析代码位置则文件/行/job 留空，改以 `evidence_ref = business_module:{id}` 或 `business_asset:{id}` 标明来源，**不伪造位置**。
+- `API / DATA_TABLE / PROCESS / DOC_LINK` 资产 detail 含所属模块、标识（如有）、说明（如有）、链接（如有）。
+- `TEST_FILE`：上游与下游遍历中，`RESOLVED` 调用边的调用方文件为测试路径（`src/test/` 或 `*Test.java / *Tests.java / *IT.java / *ITCase.java`）时记录调用行（下游新到达符号同样回查其调用方；取该测试文件最小调用行）；另按文件名匹配受影响类名（`{Class}Test / Tests / IT / ITCase`）并取类符号起始行（缺失/≤0 回退 1）；按文件去重、路径排序，上限 50。
+- `CONFIG_FILE`：仅白名单——根目录 `pom.xml / build.gradle(.kts) / settings.gradle(.kts) / gradle.properties`，或 `src/main/resources/` 下 `.properties / .yml / .yaml / .xml / .conf / .toml`；只记录路径 + 行 1 + 基准 job，**不读取内容**，上限 50。
+
+### 可选 LLM 推断（异步）
+
+- `POST /api/impact-analyses/{id}/inference` `{operator}`：请求体/`operator` 空 `400 INVALID_PARAMETER`，分析不存在 `404 IMPACT_ANALYSIS_NOT_FOUND`，工单被逻辑删除 `404 TICKET_NOT_FOUND`。
+- 未配置 `BIGMODEL_API_KEY`：若当前状态非 `PENDING / GENERATING / READY`，条件更新为 `SKIPPED_NO_LLM`、`model_name=glm-4-flash`、`inference_note=未配置 BIGMODEL_API_KEY，未调用模型，未生成任何推断项；静态事实保持不变`，返回 **HTTP 200**；不调用模型、不写推断项、不覆盖已 `READY` 的结果。
+- 已配置：状态为 `PENDING / GENERATING / READY` 时幂等返回 `202` 不入队；否则条件更新 `PENDING`（仅允许来源 `NOT_REQUESTED / SKIPPED_NO_LLM / FAILED`），提交独立线程池 `impactExecutor`（core 1 / max 1 / queue 2 / AbortPolicy），返回 `202`；队列满拒绝时标记 `FAILED / INFERENCE_FAILED`（“模型推断队列已满（队列容量 2），任务被拒绝执行”）。
+- Worker：`PENDING → GENERATING` 条件更新（失败即返回）；模型固定使用 `InvestigationLlmClient` 的默认配置（`glm-4-flash`，环境变量可覆盖；**不调用 `glm-4-plus`**）；提示词 System 声明只能输出 JSON、仅 `LLM_INFERENCE` 不冒充事实、不得基于 `UNRESOLVED` 边下确定结论、只可引用静态事实出现过的文件路径、`≤10` 条、不可信数据警告；User 仅由静态事实摘要组成（类别/标题/脱敏后 detail 截 300/证据 file:start-end 或 ref/索引 job，最多 100 条约 11000 字符），**不含原始工单文本**；单次 `chat()` 无工具调用。
+- 输出校验：允许类别 `UPSTREAM / DOWNSTREAM / MODULE / API / DATA_TABLE / PROCESS / DOC_LINK / TEST_FILE / CONFIG_FILE / RISK`；逐条校验并累计有效项，最多保留 10 条有效项（模型总数超出时以有效项补足，其余记 note）；title 单行 ≤200、detail 多行 ≤2000（脱敏）；`filePath` 可选，但若提供必须经 `FileTreeService.normalizePath`、存在于基准 `indexed_file`，且**文件名不得命中 `SensitiveRules` 或 `parseStatus=SKIPPED_SENSITIVE`**（敏感文件不可作为证据引用），否则丢弃；`startLine/endLine` 若提供须同时为整数且 `1 <= start <= end <= lineCount`，仅给行号无有效文件丢弃；每类丢弃原因写入 `inference_note`（≤1000）。
+- 结果：有有效项 → 事务内批量插入 `LLM_INFERENCE` 项（仅当有合法 `filePath` 时 `evidence_index_job_id=基准 job`）+ 刷新计数 + 条件置 `READY`（非 1 抛异常回滚）；无有效项 → 不写任何项，`FAILED`（`INFERENCE_INVALID`，消息区分“不是合法的 JSON 推断结果”与“无有效推断项”，静态事实保持不变）；模型/网络异常 → `FAILED / LLM_ERROR`（消息脱敏后写入 `inference_error_message`）；未配置兜底 → `FAILED / LLM_ERROR`。服务重启时 `StartupRecovery` 将残留 `PENDING/GENERATING` 置 `FAILED / INFERENCE_FAILED`（“服务重启导致模型推断中断，静态事实保留”同时写入 `inference_error_message` 与 `inference_note`）。
+
+### 人工确认与审计
+
+- `POST /api/impact-analyses/{analysisId}/items/{itemId}/confirm` `{operator}`：按工单维度加锁；分析不存在 `404 IMPACT_ANALYSIS_NOT_FOUND`；工单被逻辑删除 `404 TICKET_NOT_FOUND`（先于条目状态判断，已确认项与静态项不再返回 200/409）；条目不存在/不属于该分析 `404 IMPACT_ITEM_NOT_FOUND`；条目已是 `HUMAN_CONFIRMED` → 幂等返回 `200` 且不重复写审计；非 `LLM_INFERENCE` → `409 IMPACT_ITEM_NOT_CONFIRMABLE`（「仅 LLM_INFERENCE 推断项可人工确认（静态事实无需确认）」）。
+- 事务内条件更新 `LLM_INFERENCE → HUMAN_CONFIRMED` 并写 `confirmed_by / confirmed_at` → 刷新计数 → 写只追加审计 `IMPACT_INFERENCE_CONFIRMED`（`entity_type=IMPACT_ITEM, entity_id=itemId, from_state=to_state=工单当前状态, actor_type=HUMAN, actor=operator, detail={analysisId,itemId,category,title}`）；不改工单状态与 `lock_version`。视图计数由条目重算：`staticCount=STATIC_FACT`，`inferenceCount=LLM_INFERENCE+HUMAN_CONFIRMED`，`confirmedCount=HUMAN_CONFIRMED`。
+
+### API 与前端
+
+- 新增 5 个端点（见「API 契约」）与 3 个错误码（见上）。响应视图 `ImpactAnalysisView` 含基准快照 id/commit sha/索引 job、生成人、推断状态/模型/错误/note/生成时间、计数与条目列表；条目 `ImpactItemView` 含状态、类别、标题、说明、证据（文件/起止行/索引 job/ref）、相关模块/资产、确认人/时间。
+- 前端仅在 `TicketDetail.vue` 业务模块卡片之后新增「影响范围分析」卡片：静态事实与模型推断**双分区**，静态区明示仅来自 `RESOLVED` 调用边/模块资产映射/测试配置匹配、`UNRESOLVED` 不列入、不注入调查提示词、不作为证据；推断区明示 `LLM_INFERENCE` 非事实、人工确认后转 `HUMAN_CONFIRMED` 并记录确认人且仍留在本分区。操作按钮「生成影响分析（静态）」「生成模型推断（可选）」「刷新」，沿用本地 `repopilot.operator` 必填校验；静态表列类别/标题/说明/证据位置（`file:start-end` 与 `索引 job N`，或 `evidenceRef`）/相关模块或资产/状态；推断表列类别/标题/说明/引用位置/状态与确认人/操作（仅 `LLM_INFERENCE` 显示「确认为事实」）。推断 `PENDING/GENERATING` 时每 2 秒轮询，卸载/切换路由清理定时器；`FAILED / SKIPPED_NO_LLM / PENDING / GENERATING / READY / NOT_REQUESTED` 均展示对应状态与 `modelName / inferenceErrorCode / inferenceErrorMessage / inferenceNote / inferenceGeneratedAt`；`IMPACT_ANALYSIS_NOT_FOUND` 视为尚未生成空态，其余加载错误（含后端不可达）显示错误 Alert + 重试并隐藏内容，不以空表格冒充无数据；生成/确认后刷新工单、审计与影响分析。
+
+### 实机走查（支付夹具，2026-12-24）
+
+- 夹具：仓库 13（`fixture/mall-pay`，快照 11 / commit `560cb84e…` / `index_job` 12 `SUCCESS`）、工单 1 `BUG-20261224-0001` `FIXING / lockVersion=3`、模块 3「支付回调」已关联（4 资产，3 条代码关联：`notify` / `handle` `FOUND`、`missingMethod` `NOT_FOUND`）、模块 4「支付订单」（1 资产，代码关联 `PayCallbackService.handle` `FOUND`）。
+- 静态生成（`POST /api/tickets/1/impact-analysis {"operator":"taylor"}`）→ `201`，`baseSnapshotId=11, baseIndexJobId=12, inferenceStatus=NOT_REQUESTED, staticCount=10`，10 条全部 `STATIC_FACT`：`MODULE` 2（「支付回调」工单关联；「支付订单」代码关联命中 `com.mall.pay.service.PayCallbackService.handle`）、资产 5（API 支付回调通知接口 / API 订单查询接口 / DATA_TABLE pay_order / PROCESS 支付回调处理流程 / DOC_LINK 支付回调接入文档）、`UPSTREAM` 1（`com.mall.pay.controller.PayNotifyController.notify`，证据 `PayNotifyController.java:17`，job 12，detail「notify → handle（上游第 1 层）」）、`DOWNSTREAM` 1（`com.mall.pay.service.PayAccountService.credit`，证据 `PayCallbackService.java:17`，job 12，detail「handle → credit（下游第 1 层）」）、`CONFIG_FILE` 1（`pom.xml:1`，job 12）、`TEST_FILE` 0（夹具无测试文件）；工单仍 `FIXING / lockVersion=3`，审计新增 1 行 `IMPACT_ANALYSIS_GENERATED`（`FIXING→FIXING`, `HUMAN/taylor`, `entity_type=IMPACT_ANALYSIS, entity_id=1`）。
+- 无 key 后端（启动进程 `env -u BIGMODEL_API_KEY`）：`POST /api/impact-analyses/1/inference {"operator":"taylor"}` → `200`，`inferenceStatus=SKIPPED_NO_LLM`、`modelName=glm-4-flash`、`inferenceNote=未配置 BIGMODEL_API_KEY，未调用模型，未生成任何推断项；静态事实保持不变`、`inferenceCount=0`、`staticCount=10` 且无任何非静态项。
+- 有 key 后端（默认 `glm-4-flash`）：再次请求 → `202`；请求瞬间 `PENDING/GENERATING`，重复请求幂等 `202`；轮询至 `READY`（`inferenceGeneratedAt=2026-12-24T23:51:25`，`inferenceNote=null`），新增 8 条 `LLM_INFERENCE`（id 11–18：UPSTREAM「PayNotifyController.notify 调用 PayCallbackService.handle」、DOWNSTREAM「PayCallbackService.handle 调用 PayAccountService.credit」、PROCESS 验签环节、API 参数验证、DATA_TABLE 支付订单表一致性、MODULE 依赖、DOC_LINK 文档更新、CONFIG_FILE pom.xml 依赖关系），全部 `itemStatus=LLM_INFERENCE`、静态事实 10 条 id 与内容不变；本次真实模型输出未提供 `filePath`，故 8 条推断项引用位置为空（符合“私有引用可省略，不伪造位置”）。
+- 人工确认 `POST /api/impact-analyses/1/items/11/confirm {"operator":"taylor"}` → `200`：条目 11 转 `HUMAN_CONFIRMED`、`confirmedBy=taylor`、`confirmedAt=2026-12-24T23:51:52`；计数 `static=10 / inference=8 / confirmed=1`；重复确认幂等 `200` 且不新增审计；审计新增 1 行 `IMPACT_INFERENCE_CONFIRMED`（`entity_type=IMPACT_ITEM, entity_id=11, FIXING→FIXING, HUMAN/taylor, detail={analysisId:1,itemId:11,category:UPSTREAM,title:...}`）；工单仍 `FIXING / lockVersion=3`。
+- 负向实测：缺 `operator` 生成/推断/确认均 `400 INVALID_PARAMETER`；生成前 `GET`、不存在的分析 `GET`/推断 `404 IMPACT_ANALYSIS_NOT_FOUND`；不存在工单 `GET` `404 TICKET_NOT_FOUND`；确认静态项 `409 IMPACT_ITEM_NOT_CONFIRMABLE`；条目不存在/不属于分析 `404 IMPACT_ITEM_NOT_FOUND`。
+- 数据库直查：`impact_analysis=1`（状态 `READY`、`glm-4-flash`、`static=10 / inference=8 / confirmed=1`）、`impact_item=18`（10 `STATIC_FACT` + 7 `LLM_INFERENCE` + 1 `HUMAN_CONFIRMED`）、工单 1 仍 `FIXING / lock_version=3`、工单审计共 9 行（新增 id 12 `IMPACT_ANALYSIS_GENERATED`、id 13 `IMPACT_INFERENCE_CONFIRMED`）；合成假密钥明文命中 0（`MYSQL_ROOT_PASSWORD`/`BIGMODEL_API_KEY` 仅注入进程，后端日志未出现 key 字面量）。
+- 截图：`29-ticket-impact-static.png`（静态事实 10 条：模块/资产/上游调用方/下游被调用方/`pom.xml`，证据 `file:line` + `索引 job 12`，推断区为无 key 的 `SKIPPED_NO_LLM` 空态）、`30-ticket-impact-inference.png`（`READY` + 8 条 `LLM_INFERENCE` 表与「确认为事实」按钮）、`31-ticket-impact-confirmed.png`（首条 `人工已确认` + `确认人 taylor` + 其余 7 条 `模型推断`，审计区出现 `IMPACT_INFERENCE_CONFIRMED`）、`32-ticket-impact-backend-unreachable.png`（停后端后点击刷新，影响分析卡片显示 `SERVER_UNAVAILABLE - 无法连接后端服务…` 错误 Alert + 重试，不渲染空表格）。
+- 评审修复后复验（2026-12-25）：最终 jar 实机冒烟生成 `analysis id=2`（10 条静态事实与上述一致，无 key 推断 `200 SKIPPED_NO_LLM`，工单 `FIXING/lockVersion=3`），随后数据库恢复到冒烟前快照（`analysis id=1 READY`、18 条条目、工单审计 9 行），与截图 29–32 状态一致；详见 [`docs/evaluation/phase8-impact-analysis.md`](docs/evaluation/phase8-impact-analysis.md) §2.9 与 §5。
+- 自动化验证与双轴评审结论见下方「测试」与 [`docs/evaluation/phase8-impact-analysis.md`](docs/evaluation/phase8-impact-analysis.md)。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -634,6 +696,8 @@ npm run dev
 - `business_asset`（第 7 期）：`module_id`（外键级联）、`asset_type`（`API / DATA_TABLE / PROCESS / DOC_LINK`）、`name`（200）、`identifier`（500）、`detail`（2000）、`url`（1000）、`created_by/updated_by`、时间戳；唯一 `(module_id, asset_type, name)`；索引 `(module_id, id)`
 - `business_code_ref`（第 7 期）：`module_id`（外键级联）、`file_path`（500）、`qualified_name`（300）、`ref_key CHAR(64)`（SHA-256(path+"\n"+FQN)）、`validation_status`（`FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT`）、`validated_snapshot_id`、`validated_index_job_id`（均无外键）、`validated_at`、`created_by/updated_by`、时间戳；唯一 `(module_id, ref_key)`；索引 `(module_id, id)`、`(validation_status)`；不存 `code_symbol.id`
 - `ticket_business_module`（第 7 期）：`ticket_id`（外键级联）、`module_id`（外键 `ON DELETE RESTRICT`）、`created_by`、`created_at`；唯一 `(ticket_id, module_id)`；索引 `(module_id, id)`
+- `impact_analysis`（第 8 期）：`ticket_id`（外键级联）、`repository_id`（外键级联）、`base_snapshot_id`、`base_index_job_id`、`generated_by`、`inference_status`（默认 `NOT_REQUESTED`；`PENDING / GENERATING / READY / FAILED / SKIPPED_NO_LLM`）、`model_name`、`inference_error_code`、`inference_error_message`、`inference_note`（1000）、`inference_generated_at`、`static_count`、`inference_count`、`confirmed_count`、`created_at`、`updated_at`；索引 `(ticket_id, id)`、`(inference_status)`
+- `impact_item`（第 8 期）：`analysis_id`（外键级联）、`item_status`（`STATIC_FACT / LLM_INFERENCE / HUMAN_CONFIRMED`）、`category`（`MODULE / API / DATA_TABLE / PROCESS / DOC_LINK / UPSTREAM / DOWNSTREAM / TEST_FILE / CONFIG_FILE / RISK`）、`title`（200）、`detail`（2000）、`evidence_file`（500）、`evidence_start_line`、`evidence_end_line`、`evidence_index_job_id`、`evidence_ref`（500）、`related_module_id`、`related_module_name`（100）、`related_asset_id`、`related_asset_name`（200）、`confirmed_by`、`confirmed_at`、`created_at`；索引 `(analysis_id, id)`、`(analysis_id, item_status)`；不存 `code_symbol.id`，模块/资产引用不建外键
 
 除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
 
@@ -695,6 +759,11 @@ npm run dev
 | `PUT /api/business-modules/{id}/code-refs/{refId}` / `DELETE .../{refId}?operator=` | 编辑（重新校验并落 `validated_*`）/删除代码关联；不存在 `404 CODE_REF_NOT_FOUND` |
 | `POST /api/tickets/{id}/modules` `{moduleId, operator}` | 关联业务模块，`200 TicketDetailView`（含 `businessModules`）；工单不存在/已删 `404 TICKET_NOT_FOUND`，模块不存在/跨仓库 `404 MODULE_NOT_FOUND / 400 INVALID_PARAMETER`；重复关联幂等不重复写审计；不改工单状态与 `lock_version` |
 | `DELETE /api/tickets/{id}/modules/{moduleId}?operator=` | 解除关联，`200 TicketDetailView`；未关联 `404 MODULE_NOT_FOUND`；写 `MODULE_UNLINKED` 审计（`from=to=当前状态`）；不改状态与 `lock_version` |
+| `POST /api/tickets/{id}/impact-analysis` `{operator}` | 生成影响分析（静态事实），`201 ImpactAnalysisView`；`operator` 必填（否则 `400 INVALID_PARAMETER`）；工单不存在/已删 `404 TICKET_NOT_FOUND`；无快照/快照不属工单仓库 `409 TICKET_NOT_READY`；无可用 SUCCESS 索引 `409 INDEX_NOT_READY`；写 `IMPACT_ANALYSIS_GENERATED` 审计，不改工单状态与 `lock_version` |
+| `GET /api/tickets/{id}/impact-analysis` | 返回该工单最新影响分析；工单不存在/已删 `404 TICKET_NOT_FOUND`；尚未生成 `404 IMPACT_ANALYSIS_NOT_FOUND` |
+| `GET /api/impact-analyses/{id}` | 按 id 查询影响分析（含条目列表）；不存在 `404 IMPACT_ANALYSIS_NOT_FOUND` |
+| `POST /api/impact-analyses/{id}/inference` `{operator}` | 请求可选 LLM 推断（默认 `glm-4-flash`）；`operator` 必填；分析不存在 `404`；已配置 `202`（`PENDING`，后台异步生成，重复请求在 `PENDING/GENERATING/READY` 幂等返回 `202` 不入队）；未配置 `BIGMODEL_API_KEY` 且状态非活动/就绪时 `200` 标记 `SKIPPED_NO_LLM`（不调用模型、不写推断项，静态事实不变） |
+| `POST /api/impact-analyses/{analysisId}/items/{itemId}/confirm` `{operator}` | 人工确认一条 `LLM_INFERENCE` 推断项 → `HUMAN_CONFIRMED`，`200 ImpactAnalysisView`；`operator` 必填；分析不存在 `404 IMPACT_ANALYSIS_NOT_FOUND`；条目不存在/不属于该分析 `404 IMPACT_ITEM_NOT_FOUND`；非 `LLM_INFERENCE`（静态事实或已确认）不可确认时已确认为幂等 `200`、静态项 `409 IMPACT_ITEM_NOT_CONFIRMABLE`；记录 `confirmed_by/at` 与 `IMPACT_INFERENCE_CONFIRMED` 审计，不改工单状态与 `lock_version`；确认后仍在模型推断分区 |
 
 错误码：
 
@@ -740,6 +809,9 @@ npm run dev
 | `ASSET_EXISTS` | 409 | 同一模块下同 `assetType + name` 的资产已存在 |
 | `CODE_REF_NOT_FOUND` | 404 | 代码关联不存在（不属于该模块或已删除） |
 | `CODE_REF_EXISTS` | 409 | 同一模块下相同文件路径 + 全限定名（`refKey`）的代码关联已存在 |
+| `IMPACT_ANALYSIS_NOT_FOUND` | 404 | 工单尚未生成影响分析，或按 id 查询的影响分析不存在 |
+| `IMPACT_ITEM_NOT_FOUND` | 404 | 影响分析条目不存在或不属于该分析 |
+| `IMPACT_ITEM_NOT_CONFIRMABLE` | 409 | 尝试人工确认非 `LLM_INFERENCE` 的条目（静态事实无需确认） |
 
 ## 安全基线实现映射
 
@@ -761,6 +833,7 @@ npm run dev
 16. **Patch 生成与校验安全**：只允许从报告**有效证据**涉及的、快照索引内的非敏感 Java 文件（最多 3 个）整文件只读读取 Git blob 作为候选；LLM 只看到报告摘要（不含被剔除证据）与受预算约束的源码片段，提示词把报告/源码/路径全部标为不可信数据；模型输出经确定性校验（字段/大小上限、敏感文件禁止、范围白名单、`originalSnippet` 逐字符唯一匹配、顺序应用冲突检测、替换后非空、JavaParser 解析原文件与修改后文件）才进入自实现 Myers unified diff，全部被拒不产假 diff；下载文件名服务端生成；diff/源码/编辑内容不写日志；前端 diff 与片段均为纯文本插值（不使用 `v-html`）；生成使用独立线程池（1/1/5），不经调查任务线程池。
 17. **沙箱执行隔离（第 5 期）**：`patch_suggestion` 的应用/编译/测试只在一次性 Docker 容器内执行：`--network none`、`--read-only`、`--cap-drop ALL`、`no-new-privileges`、`--user 1000:1000`、内存/CPU/pids 限额、`/tmp` 与 `/work` 有限 tmpfs、快照目录与 m2 仓库只读挂载；diff 经 stdin 传入不作为参数；子进程环境移除数据库/LLM/GitHub 密钥；阶段 `timeout` 与宿主机硬超时强杀并 `docker rm -f`，容器用完即删（`--rm` + `finally` 兜底）；Docker 不可用 `503` 拒绝且绝不降级；日志脱敏（`SecretScanner.redactText`）并截断后落库；`PatchValidationService` 对 `patch_suggestion` 只读，不修改快照工作区。
 18. **密钥扫描最小化（第 5 期）**：只在索引阶段扫描 Java 与配置允许清单内的非敏感文件；敏感文件（`.env`、`*.pem`、`*.key` 等）与其它非 Java/非配置文件不读内容，仅计 `files_skipped_sensitive`；超过 `max-file-bytes` 的文件跳过、行按 `max-line-chars` 截断后匹配，命中总数/单文件命中数超限时如实置 `truncated=true`；命中只保存 `path + line_no + 类型 + 掩码片段`（前 2/后 2 字符或私钥固定掩码），完整凭据与原始行不落库、不写日志、不返回 API；沙箱日志脱敏会把多行私钥的头部与密钥体一并掩码；未新增任何外部依赖或调试入口。
+19. **影响范围分析事实/推断分离（第 8 期）**：静态事实只由确定性代码产出——只查询 `resolution_status='RESOLVED'` 且调用方/被调用方符号非空的调用边（专用 Mapper 查询，UNRESOLVED 边既不遍历也不计入事实）、只读基准 `indexed_file`、只做模块资产与代码关联的精确键匹配、测试/配置路径白名单匹配；不读取源码内容（配置文件仅记路径与行 1）、不调用 LLM。模型推断使用独立线程池（core 1 / max 1 / 队列 2 / 拒绝即 `FAILED`），输入仅由静态事实摘要组成（不含原始工单文本），提示词声明不可信数据与“不得基于 UNRESOLVED 下确定结论、只可引用静态事实出现过的文件路径”；模型输出经类别白名单、单行/多行长度上限、脱敏（`TicketTextProcessor`）、基准索引路径存在性与行号范围校验，非法项丢弃并记 `inference_note`，无有效项或非法 JSON 标 `FAILED` 不写任何推断项，失败/异常不影响既有静态事实；模型上下文与输出不写日志、不返回原始提示词。人工确认只在 `LLM_INFERENCE → HUMAN_CONFIRMED` 条件更新，记录确认人与只追加审计；影响分析不注入调查提示词、不作为调查证据，不修改 `TicketStateMachine` / `TicketWorkflowService` / `Investigation*`。
 
 ## 已知限制与残余风险
 
@@ -814,7 +887,7 @@ npm run dev
   - **日志与结果**：日志按字符数（默认 12000）**保留开头**截断，超长时前半有效、末尾失败详情可能丢失（task 30 `TEST_FAILED` 的 `log_text` 被 Spring 启动条件报告占满，未保留最终断言失败摘要，仅能确认 5 个非 Spring 测试类通过、`RepoPilotApplicationTests` 失败并导致退出码 14）；`exit_code` 为容器退出码（宿主机硬超时为 `null`）；同一 patch 版本并发 POST 复用同一活动记录；服务重启会把 `PENDING/RUNNING` 标记为 `FAILED/SANDBOX_INTERRUPTED`，遗留容器依赖 `--rm`/`docker rm -f` 清理（未经重启实机验证）。
   - **密钥扫描范围**：只扫描 Java 与配置允许清单文件（`.env.example`/`.env.sample` 与 `properties/yml/yaml/json/xml/toml/ini/cfg/conf`），不扫 `.env` 等敏感文件、README、SQL、前端代码；正则清单是启发式，可能漏报非常规写法（如拼接、编码、非标准键名）并可能误报高熵字符串；单行按 `max-line-chars` 截断后匹配；扫描在索引内存中完成，不额外落盘源内容；不对已有旧索引自动补扫（须重新索引触发）。
 - **缺陷工单中心（第 6 期）限制 / 未实测**：
-  - **范围边界**：本期只实现 `OPEN → INVESTIGATING → WAITING_REVIEW → FIXING`（含重试、退回、驳回、逻辑删除）；`FIXING` 之后的 Patch 审核/交付、验证确认、影响范围分析、测试质量中心与知识沉淀均未实现（后续阶段）；不提供 PR、不写工作区、不改主分支。**业务上下文与代码关联已由第 7 期以人工维护 + 结构化导入的最小子集实现（见上节），仍不做 LLM 自动映射、不注入调查提示词、不作为证据，也不属于第 6 期范围。**
+  - **范围边界**：本期只实现 `OPEN → INVESTIGATING → WAITING_REVIEW → FIXING`（含重试、退回、驳回、逻辑删除）；`FIXING` 之后的 Patch 审核/交付、验证确认、测试质量中心与知识沉淀均未实现（后续阶段）；不提供 PR、不写工作区、不改主分支。**业务上下文与代码关联已由第 7 期以人工维护 + 结构化导入的最小子集实现（见上节），仍不做 LLM 自动映射、不注入调查提示词、不作为证据，也不属于第 6 期范围。影响范围分析已由第 8 期以“确定性静态事实 + 可选模型推断（人工确认）”实现（见上节），不自动修改工单状态、不注入调查提示词、不作为证据，也不属于第 6 期范围。**
   - **无认证与单实例前提**：`reporter / assignee / operator / reviewer / author` 都是本地受信字符串，不是登录身份，任何人都可填任意名字；仅单实例部署，对账 Job 每 2 秒轮询一次（`repopilot.ticket.reconcile-interval-ms` 默认 2000）；多实例部署时的对账竞争未实测（依赖状态+乐观锁条件更新保证幂等，但未做多实例实机验证）；无 RBAC/多租户。
   - **未实机触发的分支（由单元测试/Mock 覆盖）**：并发确认/驳回/编辑导致的 `409 TICKET_CONFLICT`（含 `PUT` 携带陈旧 `lockVersion`）、工单号并发生成 `DuplicateKeyException` 重试与耗尽（单测：重试 1 次成功 / 3 次耗尽 → `409 TICKET_CONFLICT`）、`409 INVESTIGATION_IN_PROGRESS`（已有进行中任务重复启动）、调查任务 `FAILED/BUDGET_EXCEEDED` 后 `INVESTIGATING` 重试路径、`reinvestigate` 成功路径与新任务立即 `FAILED` 保持 `WAITING_REVIEW` 路径（实机仅验证确认根因分支）、`TICKET_NOT_READY` 的“调查未结论却确认根因”分支、创建/启动调查时索引未就绪 `409 INDEX_NOT_READY`、工单描述/堆栈超长拒绝的 API 实机、启动调查后状态更新失败时的孤儿任务补偿（`markTerminated` → `FAILED/TICKET_STATE_CONFLICT`）、对账游标翻页跨 200 条批次、仅剩逻辑删除工单时删除仓库被 `TICKET_EXISTS` 拒绝、非 `glm-4-flash` 模型、真实 GitHub 仓库（本期使用本地 `fixture/mall-pay` 夹具，经临时脚本直接写入 `repository`/`repository_snapshot`，未经 GitHub API 克隆流程）。
   - **文本与指纹边界**：堆栈脱敏只覆盖 `SecretScanner` 现有正则能识别的凭据形态（其余非常规密钥可能漏过，与密钥扫描同一局限）；`error_fingerprint` 只识别 Java 异常类名 + `at ...` 栈帧（去掉行号），仅含异常类名或仅含栈帧的文本也会生成指纹，完全无法识别的文本为 `NULL`，仅作后续相似提示线索，不自动合并重复工单；工单描述与堆栈入调查问题时有 800/600 字符预算截断（问题总长硬上限 2000）。
@@ -829,6 +902,12 @@ npm run dev
   - **并发与一致性**：`RepositoryMutationLock` / `TicketMutationLock` 仅单 JVM 内生效，多实例并发下的 `MODULE_CONFLICT / MODULE_EXISTS / DuplicateKeyException` 路径由单元测试覆盖，未实机压测；`BusinessModuleService` 的列表/详情/重新校验/导入逐条校验存在 N+1 查询，模块/关联规模大时性能未压测。
   - **未实机触发的分支（单测/Mock 覆盖）**：`NO_INDEX / NO_SNAPSHOT` 状态实机创建/导入、多快照导致的 `stale=true` 界面、导入条目事务中途失败回滚、导入并发删仓库、并发唯一键冲突、控制字符路径 API 请求、顶层参数超限/为空、模块处于 `OPEN/INVESTIGATING/WAITING_REVIEW/REJECTED` 时的关联与解除、`revalidate` 在无索引/无快照下的行为、>100 模块时关联选择器多页加载、旧 29 参 `TicketDetailView` 兼容构造器运行路径、多实例并发；前端新建/编辑/删除/资产/代码关联对话框与实时错误提示未截图；完整清单见 [`docs/evaluation/phase7-business-context.md`](docs/evaluation/phase7-business-context.md) §7。
   - **前端**：新增模块列表/详情与工单详情业务模块区块；仅本地 `repopilot.operator` 标识，无认证/RBAC；未做移动端适配；`BusinessModuleDetail.vue` 707 行，前端未做 code splitting（沿用既有 chunk 告警）；删除模块仅用确认框，无回收站/恢复。
+- **影响范围分析（第 8 期）限制 / 未实测**：
+  - **静态分析边界**：基准固定为工单自身快照的最新 `SUCCESS` 索引，不跨快照/多索引比较；只沿 `RESOLVED` 调用边 BFS（深度 ≤3、每方向 ≤100 条、每符号边 ≤200、访问 ≤500、种子 ≤200、测试/配置各 ≤50），不解析重载/接口实现/动态调用/跨语言，不读取源码内容（配置仅路径+行 1）；`UNRESOLVED` 边既不遍历也不计入事实；上下游结果受索引调用解析率限制（见上文调用边解析限制）。模块/资产映射依赖人工维护的业务模块与代码关联精确键匹配，不能自动发现未登记模块/资产；种子仅来自工单关联模块代码关联与最新 `CONCLUDED` 报告 `evidence`（不取 `rejectedEvidence`，非法 JSON 视为无证据）；无可解析代码位置时用 `evidence_ref=business_module:{id}/business_asset:{id}` 而非伪造位置；同一符号只保留首次证据（去重），种子不重复列为 `DOWNSTREAM` 但作为调用方仍可列为 `UPSTREAM`。
+  - **模型推断边界**：默认 `glm-4-flash`，不调用 `glm-4-plus`；输入仅静态事实摘要（不含原始工单文本），提示词要求不可信数据声明、不基于 UNRESOLVED 下结论、只引用静态事实出现过的文件路径；校验只保证 JSON/类别/长度/脱敏与基准索引路径/行号合法，**不验证推断语义真伪**，推断项可能泛化或与静态事实不一一对应，需人工判断后再确认；本次实机真实模型输出未给出 `filePath`，8 条推断项无引用位置，合法 filePath/行号项落库仅由单测覆盖。
+  - **未实机触发的分支（单测/Mock 覆盖）**：推断 `FAILED / LLM_ERROR`、`INFERENCE_INVALID`（非法 JSON / 全部无效 / 无有效项）、`INFERENCE_FAILED`（队列满拒绝、内部异常、服务重启中断）、`GENERATING` 非 1 跳过、推断状态 `PENDING/GENERATING` 幂等与 UI 轮询过程；人工确认的并发 0 行幂等、工单被逻辑删除时确认/推断请求拒绝；敏感文件不可作为推断引用（`SensitiveRules`/`SKIPPED_SENSITIVE`）；生成时的 `TICKET_NOT_READY` / `INDEX_NOT_READY` 实机 API（由服务单测覆盖）；报告 JSON 非法、有效 `filePath`/行号推断项、测试文件匹配（夹具无测试文件）、`pom.xml` 以外配置白名单、无代码位置模块/资产引用（夹具模块均可解析）、多份分析并存的 `latest` 选择、>10 条推断截断与有效项补足、长文本截断/脱敏（除合成假密钥外）、服务重启恢复调用与 SQL 契约（`StartupRecoveryTest`，未做真实重启制造残留 `PENDING/GENERATING`）；`impactExecutor` 队列容量 2 与并发请求/确认竞态、多实例并发未压测。
+  - **前端**：影响分析卡片为全量条目渲染（未分页），大影响面时页面较长；未做移动端适配；生成/推断/确认按钮的浏览器点击流程未实机驱动（本轮通过 API 脚本驱动后用真实页面渲染截图；UI 实测了刷新按钮与后端不可达错误态）；未单独抽离组件，`TicketDetail.vue` 行数增加；未做 code splitting。
+  - **性能**：静态分析按模块/符号/资产逐条查询索引（N+1 形态），大仓库或大业务模块下的耗时未压测。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
@@ -909,8 +988,10 @@ npm run dev
 
 ```bash
 # 非 Spring 单元测试（无需数据库）
-mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest,TicketStateMachineTest,TicketTextProcessorTest,TicketServiceTest,TicketWorkflowServiceTest,TicketReconcileJobTest,RepositoryServiceTicketGuardTest,TicketControllerTest,BusinessModuleServiceTest,BusinessModuleImportServiceTest,TicketModuleLinkServiceTest,BusinessModuleControllerTest'
+mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest,TicketStateMachineTest,TicketTextProcessorTest,TicketServiceTest,TicketWorkflowServiceTest,TicketReconcileJobTest,RepositoryServiceTicketGuardTest,TicketControllerTest,BusinessModuleServiceTest,BusinessModuleImportServiceTest,TicketModuleLinkServiceTest,BusinessModuleControllerTest,ImpactStaticAnalyzerTest,ImpactInferenceServiceTest,ImpactAnalysisServiceTest,ImpactAnalysisControllerTest,StartupRecoveryTest'
 ```
+
+2026-12-25 第 8 期（影响范围分析，含 code-review 双轴修复后重跑）全量 `mvn test`：**342** 个测试全部通过（`Tests run: 342, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 01:04 min`，含需 MySQL 的 `RepoPilotApplicationTests`；较第 7 期 296 增加 46 个：`ImpactStaticAnalyzerTest` 13、`ImpactInferenceServiceTest` 17、`ImpactAnalysisServiceTest` 10、`ImpactAnalysisControllerTest` 5、`StartupRecoveryTest` 1；评审修复前 335/335，修复后补 7 个用例并扩展无 key 三态断言；日志 `target/scratch/mvn-test-phase8.log`）。最终打包 `./mvnw -o -DskipTests package` 成功（`target/scratch/mvn-package-phase8.log`）；前端 `npm run build` 通过（`vue-tsc --noEmit && vite build`，`✓ 1657 modules transformed`，`✓ built in 13.80s`，仅既有 chunk >500kB 提示；日志 `target/scratch/frontend-build-phase8.log`）。
 
 2026-12-24 第 7 期（业务上下文与代码关联，含 code-review 修复后重跑）全量 `mvn test`：**296** 个测试全部通过（`Tests run: 296, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 43.302 s`，含需 MySQL 的 `RepoPilotApplicationTests`；较第 6 期 256 增加 40 个：`BusinessModuleServiceTest` 15、`BusinessModuleImportServiceTest` 12、`TicketModuleLinkServiceTest` 6、`BusinessModuleControllerTest` 6、`TicketServiceTest` 17→18；评审修复前初版全量 292/292，修复后补 4 个用例；日志 `target/scratch/mvn-test-phase7.log`）。前端 `npm run build` 通过（`vue-tsc --noEmit && vite build`，`✓ 1655 modules transformed`，`✓ built in 18.08s`，仅既有 Element Plus chunk >500kB 提示；日志 `target/scratch/frontend-build-phase7.log`）。
 
@@ -963,6 +1044,11 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `TicketModuleLinkServiceTest`（第 7 期，6 个）：关联写关联行与 `MODULE_LINKED` 审计且不改状态/`lock_version`、重复关联幂等不写审计、跨仓库/缺失/已删工单与模块校验、请求校验、解除成功与未关联 `404`、并发 `DuplicateKeyException` 幂等吞掉。
 - `BusinessModuleControllerTest`（第 7 期，6 个，独立 MockMvc + `GlobalExceptionHandler`）：创建/列表、导入/详情/`revalidate`、更新/删除/资产/代码关联端点、工单关联/解除、子资源非法 JSON → `INVALID_PARAMETER`、业务错误映射 `404/409`。
 - `TicketServiceTest` 第 7 期新增 1 个：已关联业务模块时修改 `repositoryId` 返回 `400 INVALID_PARAMETER`。
+- `ImpactStaticAnalyzerTest`（第 8 期，13 个，Mock Mapper，真实文本处理器）：支付夹具静态事实与顺序/证据（模块/资产/上游/下游/配置）、RESOLVED 专用 SQL 注解断言与旧未过滤 `findCallers/findCallees` never called、最新 CONCLUDED 调查证据按行范围匹配且忽略 `rejectedEvidence`、非法 JSON 报告忽略不报错、测试文件按 RESOLVED 调用方（含下游到达符号回查调用方）与类名匹配（`findTypeStartLine` 缺失/≤0 回退 1）、测试与配置上限 50、配置路径白名单过滤（不读内容）、代码关联命中同仓其它模块及其资产、无可解析代码位置时用 `business_module:{id}`/`business_asset:{id}` 引用、去重/调用环路/深度 3 限制、每方向 100 条上限、不信任缓存 `NOT_FOUND`（以基准索引解析为准）。
+- `ImpactInferenceServiceTest`（第 8 期，17 个，Mock Mapper/LLM/执行器，真实 worker/校验/脱敏）：未配置 `SKIPPED_NO_LLM` 不调用模型不写项且不覆盖 `READY/PENDING/GENERATING`、已配置入队 `202` 语义、`PENDING/GENERATING/READY` 幂等不入队、队列满 `FAILED`、请求校验/分析不存在/工单被逻辑删除 `TICKET_NOT_FOUND`、worker 合法两条 `LLM_INFERENCE` 落库且提示词含不可信数据/RESOLVED/只引用静态事实路径约束、脱敏 `AB***90`、非法项逐条丢弃（非法类别/超长 title/detail/伪造文件/越界行号/行号反转/无有效文件仅行号/敏感文件不可引用）保留有效项并写 `inference_note`、>10 条截断及前 10 原始项含非法时用后续有效项补足、非法 JSON `INFERENCE_INVALID`、全部无效/无有效项 `INFERENCE_INVALID`、模型异常消息脱敏且静态事实保留、`GENERATING` 条件更新非 1 直接跳过、`failStaleInference` SQL 契约（`FAILED`/`INFERENCE_FAILED`/同时写 `inference_note`/仅 `PENDING/GENERATING`）。
+- `ImpactAnalysisServiceTest`（第 8 期，10 个，Mock Mapper/事务/审计，真实 analyzer 协作逻辑）：`generateStatic` 落库 `STATIC_FACT`、`IMPACT_ANALYSIS_GENERATED` 审计、工单状态/`lock_version` 不变；基准读取与静态分析在只读事务、写入在读写事务；请求体与 `operator` 校验；工单/快照/索引错误码（`TICKET_NOT_FOUND / TICKET_NOT_READY / INDEX_NOT_READY`）；最新/按 id 查询与 `404`；确认转 `HUMAN_CONFIRMED` + 确认人/时间 + 审计 + 计数（`inferenceCount` 仍含已确认项）；重复确认幂等；静态项 `409`/缺失条目 `404`/缺失分析 `404`/缺操作者 `400`/工单被删（含已确认项与静态项均 `TICKET_NOT_FOUND`）；并发确认 0 行幂等不重复审计。
+- `ImpactAnalysisControllerTest`（第 8 期，5 个，独立 MockMvc + `GlobalExceptionHandler`）：`201` 生成、`GET` 200/404、`inference` 202（已配置）/200（`SKIPPED_NO_LLM`）/404 与非法 JSON 400、`confirm` 200/409/404。
+- `StartupRecoveryTest`（第 8 期，1 个，Mock Mapper/事务）：启动恢复调用 `impactAnalysisMapper.failStaleInference("服务重启导致模型推断中断，静态事实保留")` 并清理孤立工作区（静态事实保留）。
 
 `RepoPilotApplicationTests` 需要可用的 MySQL 与 `MYSQL_ROOT_PASSWORD`，不属于上述无需数据库的测试集合。
 
@@ -975,6 +1061,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 第 5 期：`18-investigation-sandbox.png`（task 30 Patch v2 卡片「沙箱验证」区块真实结果：`TEST_FAILED`、验证版本 v2、耗时 125.79s、退出码 14、镜像 `repopilot-sandbox-maven:17`、折叠日志；2026-12-24 重拍，替换首测 503 拒绝画面）、`19-repo-secret-scan.png`（夹具仓库密钥扫描结果弹窗：扫描统计 + 命中表路径/行号/类型/脱敏片段）、`20-repo-secret-scan-table.png`（夹具仓库详情页快照表「密钥扫描」列 `命中 8` + 「查看」，表格横向滚动后可见）
 - 第 6 期：`21-ticket-list.png`（缺陷工单列表：`BUG-20261224-0001` 支付回调重复通知、`P1`、`WAITING_REVIEW`、`fixture/mall-pay`、`trace-7f3a9c`、筛选栏与新建入口）、`22-ticket-detail-waiting-review.png`（支付工单详情 `WAITING_REVIEW`：关联调查任务 #49 `CONCLUDED`、`确认根因并进入修复 / 退回重新调查 / 驳回` 按钮、操作者本地标识提示、评论/审计区域）、`23-ticket-detail-fixing.png`（`confirm-root-cause` 后的 `FIXING` 状态：根因确认评论、`CONFIRM_ROOT_CAUSE` 审计与 `WAITING_REVIEW→FIXING` 记录；均为 2026-12-24 真实 `glm-4-flash` 调查结果，非合成数据）
 - 第 7 期：`24-business-module-list.png`（业务模块列表：支付订单 id=4、支付回调 id=3 与资产/代码关联/四态/关联工单计数）、`25-business-module-detail.png`（模块 3 详情：`lockVersion=2`、当前基准快照 11/索引 12、4 个资产、3 条代码关联 FOUND/FOUND/NOT_FOUND、关联工单 1）、`26-business-import-report.png`（导入 JSON 对话框逐条报告：`支付回调 UNCHANGED` 与 `坏模块 FAILED`“url 仅支持 http/https 协议”）、`27-ticket-detail-business-modules.png`（工单 1 详情「业务模块（1）」区块、不注入提示词/不作为证据声明、解除关联与新增 3 行审计）、`28-module-list-backend-unreachable.png`（停止后端后模块列表错误 Alert + 重试按钮，无空表格/“暂无”占位）
+- 第 8 期：`29-ticket-impact-static.png`（工单 1 影响范围分析静态事实 10 条：2 模块、5 资产、上游 `PayNotifyController.notify`、下游 `PayAccountService.credit`、`pom.xml`，每条附 `file:start-end` 与 `索引 job 12` 证据；推断区为无 key 的 `SKIPPED_NO_LLM` 空态）、`30-ticket-impact-inference.png`（`READY`、`glm-4-flash`、推断项 8 · 已确认 0，8 条 `LLM_INFERENCE` 表与「确认为事实」按钮）、`31-ticket-impact-confirmed.png`（首条人工确认后 `人工已确认` + `确认人 taylor`，其余 7 条仍 `模型推断`，审计区出现 `IMPACT_INFERENCE_CONFIRMED`）、`32-ticket-impact-backend-unreachable.png`（停止后端后点击影响分析「刷新」，卡片显示 `加载影响分析失败：SERVER_UNAVAILABLE - 无法连接后端服务…` 错误 Alert + 重试按钮，不渲染空表格）
 
 ## 协作文档
 
