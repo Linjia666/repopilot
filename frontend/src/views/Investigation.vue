@@ -682,10 +682,10 @@ import type {
   PatchSuggestionSummaryView,
   PatchSuggestionView,
   PatchValidationItem,
-  SandboxValidationStatus,
   SandboxValidationView
 } from '../api/types'
 import { errorText, formatDuration, statusType } from '../utils/format'
+import { patchStatusTag, sandboxStatusTag } from '../utils/patchReview'
 import SourceViewer from '../components/SourceViewer.vue'
 
 const route = useRoute()
@@ -781,37 +781,6 @@ function isPatchActive(status: string | null | undefined): boolean {
 
 function isSandboxActive(status: string | null | undefined): boolean {
   return status === 'PENDING' || status === 'RUNNING'
-}
-
-function sandboxStatusTag(status: SandboxValidationStatus): 'success' | 'danger' | 'warning' | 'info' {
-  switch (status) {
-    case 'PASSED':
-      return 'success'
-    case 'APPLY_FAILED':
-    case 'COMPILE_FAILED':
-    case 'TEST_FAILED':
-    case 'FAILED':
-      return 'danger'
-    case 'DEPENDENCY_UNAVAILABLE':
-    case 'TIMEOUT':
-      return 'warning'
-    default:
-      return 'info'
-  }
-}
-
-function patchStatusTag(status: string): 'success' | 'danger' | 'warning' | 'info' {
-  switch (status) {
-    case 'READY':
-      return 'success'
-    case 'FAILED':
-      return 'danger'
-    case 'PENDING':
-    case 'GENERATING':
-      return 'warning'
-    default:
-      return 'info'
-  }
 }
 
 function rowMatchLines(row: PatchValidationItem): string {

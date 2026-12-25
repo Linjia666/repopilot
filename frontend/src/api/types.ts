@@ -705,6 +705,72 @@ export interface BusinessModuleImportReportView {
   items: ImportItemResultView[]
 }
 
+// ---------- Phase 9: patch review & delivery ----------
+
+export type PatchReviewDecision = 'APPROVED' | 'REJECTED' | 'REWORK_REQUESTED'
+
+export interface PatchReviewView {
+  id: number
+  ticketId: number
+  investigationTaskId: number
+  patchSuggestionId: number
+  patchVersion: number
+  patchValidationId: number
+  diffHash: string
+  decision: PatchReviewDecision | string
+  reviewer: string
+  reason: string | null
+  createdAt: string
+}
+
+export interface PatchDeliveryView {
+  id: number
+  ticketId: number
+  reviewId: number
+  patchSuggestionId: number
+  patchVersion: number
+  patchValidationId: number
+  diffHash: string
+  filename: string
+  diffBytes: number
+  deliveredBy: string
+  deliveredAt: string
+}
+
+export interface PatchCandidateView {
+  investigationTaskId: number
+  patchSuggestionId: number
+  patchVersion: number
+  patchStatus: PatchStatus | string
+  modelName: string | null
+  diff: string | null
+  diffHash: string | null
+  patchValidationId: number | null
+  validationStatus: SandboxValidationStatus | string | null
+  validationErrorCode: string | null
+  validationErrorMessage: string | null
+  validationDurationMs: number | null
+  validationFinishedAt: string | null
+}
+
+export interface TicketPatchReviewView {
+  ticketId: number
+  ticketStatus: TicketStatus | string
+  lockVersion: number
+  latestInvestigationTaskId: number | null
+  candidate: PatchCandidateView | null
+  latestReview: PatchReviewView | null
+  reviews: PatchReviewView[]
+  delivery: PatchDeliveryView | null
+  deliveries: PatchDeliveryView[]
+  canApprove: boolean
+  canReject: boolean
+  canRework: boolean
+  canDeliver: boolean
+  approvalBlockReason: string | null
+  deliveryBlockReason: string | null
+}
+
 // ---------- Phase 8: impact analysis ----------
 
 export type ImpactInferenceStatus =

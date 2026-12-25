@@ -69,6 +69,15 @@
           <el-button :loading="actionBusy" @click="openReinvestigate">退回重新调查</el-button>
           <el-button type="danger" plain @click="openReject">驳回</el-button>
         </template>
+        <span v-else-if="ticket.status === 'FIXING'" class="hint-inline">
+          G1 已通过；请在下方「补丁审核与交付」卡片完成 G2 审核（批准 / 驳回 / 返工）。
+        </span>
+        <span v-else-if="ticket.status === 'VERIFYING'" class="hint-inline">
+          G2 已批准；请在下方「补丁审核与交付」卡片确认交付。
+        </span>
+        <span v-else-if="ticket.status === 'RESOLVED'" class="hint-inline">
+          工单已交付并解决（终态）；可在下方「补丁审核与交付」卡片导出已交付 .patch。
+        </span>
         <span v-else class="hint-inline">当前阶段尚未开放该状态的后续动作。</span>
       </div>
       <div v-if="ticket.status === 'INVESTIGATING'" class="hint-inline">
@@ -453,6 +462,234 @@
         </template>
       </el-card>
 
+      <el-card shadow="never" style="margin-bottom: 16px" id="patch-review-card">
+        <template #header>
+          <div class="card-head">
+            <span class="section-title">补丁审核与交付</span>
+            <span class="hint-inline">
+              G1 确认根因 → G2 补丁审核（批准 / 驳回 / 返工）→ G3 交付（仅导出 .patch，不写目标仓库、不建分支、不提 PR）
+            </span>
+          </div>
+        </template>
+
+        <div class="toolbar" style="margin-bottom: 8px">
+          <span v-if="patchReview" class="hint-inline">
+            工单状态 {{ patchReview.ticketStatus }} · 乐观锁版本 {{ patchReview.lockVersion }} · 最新调查任务
+            <template v-if="patchReview.latestInvestigationTaskId != null">
+              #{{ patchReview.latestInvestigationTaskId }}
+            </template>
+            <template v-else>（未关联）</template>
+          </span>
+          <el-button :loading="patchReviewLoading" @click="loadPatchReview(false)">刷新</el-button>
+        </div>
+
+        <el-alert v-if="patchReviewError" type="error" show-icon :closable="false" style="margin-bottom: 8px">
+          <template #title>
+            <span>{{ patchReviewError }}</span>
+            <el-button size="small" type="danger" plain style="margin-left: 12px" @click="loadPatchReview(false)">
+              重试
+            </el-button>
+          </template>
+        </el-alert>
+        <div v-else-if="patchReviewLoading && !patchReview" class="hint-inline">正在加载补丁审核与交付…</div>
+        <el-alert
+          v-else-if="!patchReview"
+          type="info"
+          :closable="false"
+          show-icon
+          title="尚未加载补丁审核与交付信息，请点击「刷新」。"
+        />
+        <template v-else>
+          <el-alert
+            v-if="!patchReview.candidate"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            title="尚未找到补丁候选（需先在调查任务中生成补丁并完成沙箱验证）。"
+          />
+          <template v-else>
+            <div class="section-title" style="margin-bottom: 4px">当前补丁候选</div>
+            <el-descriptions :column="2" border size="small" style="margin-bottom: 8px">
+              <el-descriptions-item label="调查任务">
+                #{{ patchReview.candidate.investigationTaskId }}
+              </el-descriptions-item>
+              <el-descriptions-item label="补丁版本">
+                #{{ patchReview.candidate.patchSuggestionId }} · v{{ patchReview.candidate.patchVersion }}
+                <el-tag
+                  size="small"
+                  :type="patchStatusTag(patchReview.candidate.patchStatus)"
+                  style="margin-left: 6px"
+                >
+                  {{ patchReview.candidate.patchStatus }}
+                </el-tag>
+              </el-descriptions-item>
+              <el-descriptions-item label="生成模型">
+                {{ patchReview.candidate.modelName ?? '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="沙箱验证">
+                <template v-if="patchReview.candidate.patchValidationId != null">
+                  #{{ patchReview.candidate.patchValidationId }}
+                  <el-tag
+                    size="small"
+                    :type="sandboxStatusTag(patchReview.candidate.validationStatus)"
+                    style="margin-left: 6px"
+                  >
+                    {{ patchReview.candidate.validationStatus }}
+                  </el-tag>
+                </template>
+                <template v-else>尚无沙箱验证记录</template>
+              </el-descriptions-item>
+              <el-descriptions-item
+                v-if="patchReview.candidate.validationErrorCode || patchReview.candidate.validationErrorMessage"
+                label="验证错误"
+                :span="2"
+              >
+                <span v-if="patchReview.candidate.validationErrorCode" class="mono">
+                  {{ patchReview.candidate.validationErrorCode }}
+                </span>
+                <template
+                  v-if="patchReview.candidate.validationErrorCode && patchReview.candidate.validationErrorMessage"
+                >
+                  -
+                </template>
+                {{ patchReview.candidate.validationErrorMessage ?? '（无详细信息）' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="验证耗时 / 完成时间" :span="2">
+                {{
+                  patchReview.candidate.validationDurationMs != null
+                    ? `${patchReview.candidate.validationDurationMs} ms`
+                    : '-'
+                }}
+                · {{ patchReview.candidate.validationFinishedAt ?? '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="Diff 摘要" :span="2">
+                <template v-if="patchReview.candidate.diff">
+                  {{ candidateDiffStats.files }} 个文件 · +{{ candidateDiffStats.additions }} / -{{
+                    candidateDiffStats.deletions
+                  }}
+                  行 · SHA-256
+                  <span class="mono" :title="patchReview.candidate.diffHash ?? ''">{{
+                    shortHash(patchReview.candidate.diffHash)
+                  }}</span>
+                </template>
+                <template v-else>无 diff 内容</template>
+              </el-descriptions-item>
+            </el-descriptions>
+            <el-collapse v-if="patchReview.candidate.diff" style="margin-bottom: 8px">
+              <el-collapse-item title="查看 diff 内容" name="patch-diff">
+                <pre class="text-block">{{ patchReview.candidate.diff }}</pre>
+              </el-collapse-item>
+            </el-collapse>
+          </template>
+
+          <div class="toolbar" style="margin-bottom: 6px">
+            <el-button
+              type="primary"
+              :loading="patchReviewBusy"
+              :disabled="!patchReview.canApprove"
+              @click="handleApprovePatch"
+            >
+              批准补丁（G2）
+            </el-button>
+            <el-button
+              :loading="patchReviewBusy"
+              :disabled="!patchReview.canReject"
+              @click="openReviewDialog('REJECTED')"
+            >
+              驳回补丁
+            </el-button>
+            <el-button
+              :loading="patchReviewBusy"
+              :disabled="!patchReview.canRework"
+              @click="openReviewDialog('REWORK_REQUESTED')"
+            >
+              要求返工
+            </el-button>
+            <el-button
+              type="success"
+              :loading="patchReviewBusy"
+              :disabled="!patchReview.canDeliver"
+              @click="openDeliveryDialog"
+            >
+              确认交付（G3）
+            </el-button>
+            <el-button v-if="patchReview.delivery" type="primary" plain @click="handleDownloadDelivery">
+              下载已交付 .patch
+            </el-button>
+          </div>
+          <div class="hint-inline" style="margin-bottom: 8px">
+            <div v-if="patchReview.approvalBlockReason">批准 / 返工受限：{{ patchReview.approvalBlockReason }}</div>
+            <div v-if="patchReview.deliveryBlockReason">交付受限：{{ patchReview.deliveryBlockReason }}</div>
+            <div>
+              按钮禁用状态仅作界面提示，最终以服务端校验为准；审核人 / 交付人取自顶部「本地操作者」（本地受信标识，非登录认证）。
+              批准仅在补丁 READY 且最新沙箱验证为 PASSED 时允许，无豁免通道；驳回与返工必须填写理由。
+            </div>
+          </div>
+          <el-alert v-if="patchReview.delivery" type="success" :closable="false" show-icon style="margin-bottom: 8px">
+            <template #title>
+              已交付：{{ patchReview.delivery.filename }}（{{ patchReview.delivery.diffBytes }} 字节 · 审核 #{{
+                patchReview.delivery.reviewId
+              }}
+              · 交付人 {{ patchReview.delivery.deliveredBy }} · {{ patchReview.delivery.deliveredAt }}）
+            </template>
+          </el-alert>
+
+          <div class="section-title" style="margin: 8px 0 4px">审核记录（{{ patchReview.reviews.length }}）</div>
+          <el-table :data="patchReview.reviews" border stripe size="small" empty-text="尚无审核记录">
+            <el-table-column prop="id" label="ID" width="70" />
+            <el-table-column label="结论" width="100">
+              <template #default="{ row }">
+                <el-tag size="small" :type="patchReviewDecisionTag(row.decision)">
+                  {{ patchReviewDecisionLabel(row.decision) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="补丁 / 验证" min-width="150">
+              <template #default="{ row }">
+                <span class="mono">
+                  补丁 #{{ row.patchSuggestionId }} v{{ row.patchVersion }} · 验证 #{{ row.patchValidationId }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="Diff 哈希" min-width="160">
+              <template #default="{ row }">
+                <span class="mono" :title="row.diffHash">{{ shortHash(row.diffHash) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reviewer" label="审核人" width="110" />
+            <el-table-column label="理由" min-width="180">
+              <template #default="{ row }">{{ row.reason ?? '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="createdAt" label="时间" width="180" />
+          </el-table>
+
+          <div class="section-title" style="margin: 10px 0 4px">交付记录（{{ patchReview.deliveries.length }}）</div>
+          <el-table :data="patchReview.deliveries" border stripe size="small" empty-text="尚无交付记录">
+            <el-table-column prop="id" label="ID" width="70" />
+            <el-table-column prop="reviewId" label="审核 ID" width="86" />
+            <el-table-column label="补丁 / 验证" min-width="150">
+              <template #default="{ row }">
+                <span class="mono">
+                  补丁 #{{ row.patchSuggestionId }} v{{ row.patchVersion }} · 验证 #{{ row.patchValidationId }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="文件名" min-width="200">
+              <template #default="{ row }"><span class="mono">{{ row.filename }}</span></template>
+            </el-table-column>
+            <el-table-column prop="diffBytes" label="字节" width="90" />
+            <el-table-column label="Diff 哈希" min-width="160">
+              <template #default="{ row }">
+                <span class="mono" :title="row.diffHash">{{ shortHash(row.diffHash) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="deliveredBy" label="交付人" width="110" />
+            <el-table-column prop="deliveredAt" label="交付时间" width="180" />
+          </el-table>
+        </template>
+      </el-card>
+
       <el-card shadow="never" style="margin-bottom: 16px">
         <template #header>
           <span class="section-title">评论（{{ ticket.comments.length }}）</span>
@@ -611,7 +848,7 @@
         type="info"
         :closable="false"
         show-icon
-        title="确认后工单进入 FIXING，并记录审计；本阶段不包含 Patch 审核与交付。"
+        title="确认后工单进入 FIXING，并记录审计；后续补丁审核与交付见下方「补丁审核与交付」卡片。"
         style="margin-bottom: 12px"
       />
       <el-form label-width="88px">
@@ -657,6 +894,71 @@
         <el-button type="danger" :loading="actionBusy" @click="submitReject">确认驳回</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="reviewDialogVisible"
+      :title="reviewDialogMode === 'REJECTED' ? '驳回补丁（G2）' : '要求返工（G2）'"
+      width="560px"
+      :close-on-click-modal="false"
+    >
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        :title="
+          reviewDialogMode === 'REJECTED'
+            ? '驳回后工单保持 FIXING（lockVersion 递增），写入审核记录与审计；需生成新补丁版本或重新沙箱验证后才能再次审核。'
+            : '返工后工单从 FIXING 回到 WAITING_REVIEW，需重新确认根因后再进入修复；写入审核记录与审计。'
+        "
+      />
+      <el-form label-width="88px">
+        <el-form-item label="审核人" required>
+          <el-input v-model="reviewForm.reviewer" maxlength="64" readonly placeholder="取自顶部本地操作者" />
+          <div class="hint-inline">取自顶部「本地操作者」（本地受信标识，非登录认证）</div>
+        </el-form-item>
+        <el-form-item :label="reviewDialogMode === 'REJECTED' ? '驳回理由' : '返工理由'" required>
+          <el-input
+            v-model="reviewForm.reason"
+            type="textarea"
+            :rows="4"
+            maxlength="500"
+            show-word-limit
+            placeholder="必填（入库前脱敏）"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewDialogVisible = false">取消</el-button>
+        <el-button
+          :type="reviewDialogMode === 'REJECTED' ? 'danger' : 'warning'"
+          :loading="patchReviewBusy"
+          @click="submitReviewDialog"
+        >
+          {{ reviewDialogMode === 'REJECTED' ? '确认驳回补丁' : '确认要求返工' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="deliveryDialogVisible" title="确认交付（G3）" width="560px" :close-on-click-modal="false">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        title="交付后工单从 VERIFYING 进入 RESOLVED 终态，并写入交付记录与审计；仅导出已批准补丁的 .patch 文件，不写目标仓库、不建分支、不提 PR。"
+      />
+      <el-form label-width="88px">
+        <el-form-item label="交付人" required>
+          <el-input v-model="deliveryForm.deliveredBy" maxlength="64" readonly placeholder="取自顶部本地操作者" />
+          <div class="hint-inline">取自顶部「本地操作者」（本地受信标识，非登录认证）</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="deliveryDialogVisible = false">取消</el-button>
+        <el-button type="success" :loading="patchReviewBusy" @click="submitDelivery">确认交付</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -678,6 +980,12 @@ import {
   requestImpactInference
 } from '../api/impactAnalysis'
 import {
+  confirmPatchDelivery,
+  getTicketPatchReview,
+  patchDeliveryDownloadUrl,
+  submitPatchReview
+} from '../api/patchReviews'
+import {
   addComment,
   confirmRootCause,
   deleteTicket,
@@ -697,6 +1005,7 @@ import type {
   TicketAuditView,
   TicketBugType,
   TicketDetailView,
+  TicketPatchReviewView,
   TicketPriority,
   TicketBusinessModuleView
 } from '../api/types'
@@ -709,6 +1018,14 @@ import {
   inferenceStatusLabel,
   inferenceStatusTag
 } from '../utils/impact'
+import {
+  diffStats,
+  patchReviewDecisionLabel,
+  patchReviewDecisionTag,
+  patchStatusTag,
+  sandboxStatusTag,
+  shortHash
+} from '../utils/patchReview'
 import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
 
 const route = useRoute()
@@ -754,6 +1071,16 @@ const impactBusy = ref(false)
 const inferenceBusy = ref(false)
 const confirmingItemId = ref<number | null>(null)
 
+const patchReview = ref<TicketPatchReviewView | null>(null)
+const patchReviewError = ref('')
+const patchReviewLoading = ref(false)
+const patchReviewBusy = ref(false)
+const reviewDialogVisible = ref(false)
+const reviewDialogMode = ref<'REJECTED' | 'REWORK_REQUESTED'>('REJECTED')
+const reviewForm = reactive({ reviewer: '', reason: '' })
+const deliveryDialogVisible = ref(false)
+const deliveryForm = reactive({ deliveredBy: '' })
+
 const confirmVisible = ref(false)
 const confirmForm = reactive({ reviewer: '', comment: '' })
 const reinvestigateVisible = ref(false)
@@ -785,6 +1112,7 @@ const inferenceEmptyText = computed(() => {
   if (status === 'PENDING' || status === 'GENERATING') return '模型推断生成中，完成后自动刷新'
   return '尚未生成模型推断（可选）'
 })
+const candidateDiffStats = computed(() => diffStats(patchReview.value?.candidate?.diff))
 
 watch(operator, (value) => {
   localStorage.setItem('repopilot.operator', value)
@@ -854,6 +1182,7 @@ async function loadAll(silent: boolean) {
     // impact-analysis requests; in-flight inference has its own 2s polling timer.
     if (!silent) {
       void loadImpact(false)
+      void loadPatchReview(false)
     }
   } catch (e) {
     if (!silent && !unmounted) {
@@ -1010,6 +1339,205 @@ async function handleConfirmImpactItem(row: ImpactItemView) {
     }
   } finally {
     confirmingItemId.value = null
+  }
+}
+
+async function loadPatchReview(silent: boolean) {
+  const id = ticketId.value
+  if (!Number.isFinite(id) || id <= 0) {
+    return
+  }
+  if (!silent) {
+    patchReviewLoading.value = true
+  }
+  try {
+    const view = await getTicketPatchReview(id)
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    patchReview.value = view
+    patchReviewError.value = ''
+  } catch (e) {
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    // Keep the error alert visible instead of rendering an empty state that would falsely
+    // claim there is no patch review / delivery data (including a missing/deleted ticket).
+    patchReviewError.value = `加载补丁审核与交付失败：${errorText(e)}`
+  } finally {
+    if (!silent) {
+      patchReviewLoading.value = false
+    }
+  }
+}
+
+function applyPatchReview(view: TicketPatchReviewView) {
+  patchReview.value = view
+  patchReviewError.value = ''
+}
+
+async function handleApprovePatch() {
+  const op = requireOperator()
+  if (!op) return
+  const current = patchReview.value
+  if (!current) return
+  if (!current.canApprove) {
+    ElMessage.warning(current.approvalBlockReason ?? '当前不可批准补丁（以服务端校验为准）')
+    return
+  }
+  const version = current.candidate?.patchVersion ?? '?'
+  try {
+    await ElMessageBox.confirm(
+      `确认批准补丁 v${version}？批准后工单进入 VERIFYING，并在本卡片确认交付（仅导出 .patch，不写目标仓库）。`,
+      '批准补丁（G2）',
+      { type: 'warning', confirmButtonText: '批准', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  const id = ticketId.value
+  patchReviewBusy.value = true
+  try {
+    const view = await submitPatchReview(id, { decision: 'APPROVED', reviewer: op })
+    if (unmounted || id !== ticketId.value) return
+    applyPatchReview(view)
+    ElMessage.success('已批准补丁，工单进入 VERIFYING')
+    await loadAll(false)
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`批准失败：${errorText(e)}`)
+    }
+  } finally {
+    patchReviewBusy.value = false
+  }
+}
+
+function openReviewDialog(mode: 'REJECTED' | 'REWORK_REQUESTED') {
+  const op = requireOperator()
+  if (!op) return
+  const current = patchReview.value
+  if (!current) return
+  if (mode === 'REJECTED' && !current.canReject) {
+    ElMessage.warning(current.approvalBlockReason ?? '当前不可驳回补丁（以服务端校验为准）')
+    return
+  }
+  if (mode === 'REWORK_REQUESTED' && !current.canRework) {
+    ElMessage.warning(current.approvalBlockReason ?? '当前不可要求返工（以服务端校验为准）')
+    return
+  }
+  reviewDialogMode.value = mode
+  reviewForm.reviewer = op
+  reviewForm.reason = ''
+  reviewDialogVisible.value = true
+}
+
+async function submitReviewDialog() {
+  const decision = reviewDialogMode.value
+  const reviewer = reviewForm.reviewer.trim()
+  if (!reviewer) {
+    ElMessage.warning('请填写审核人')
+    return
+  }
+  if (!reviewForm.reason.trim()) {
+    ElMessage.warning(decision === 'REJECTED' ? '请填写驳回理由' : '请填写返工理由')
+    return
+  }
+  const id = ticketId.value
+  patchReviewBusy.value = true
+  try {
+    const view = await submitPatchReview(id, {
+      decision,
+      reviewer,
+      reason: reviewForm.reason
+    })
+    if (unmounted || id !== ticketId.value) return
+    applyPatchReview(view)
+    reviewDialogVisible.value = false
+    ElMessage.success(
+      decision === 'REJECTED' ? '已驳回补丁（工单保持 FIXING）' : '已要求返工（工单回到 WAITING_REVIEW）'
+    )
+    await loadAll(false)
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`${decision === 'REJECTED' ? '驳回补丁' : '要求返工'}失败：${errorText(e)}`)
+    }
+  } finally {
+    patchReviewBusy.value = false
+  }
+}
+
+function openDeliveryDialog() {
+  const op = requireOperator()
+  if (!op) return
+  const current = patchReview.value
+  if (!current) return
+  if (!current.canDeliver) {
+    ElMessage.warning(current.deliveryBlockReason ?? '当前不可交付（以服务端校验为准）')
+    return
+  }
+  deliveryForm.deliveredBy = op
+  deliveryDialogVisible.value = true
+}
+
+async function submitDelivery() {
+  const deliveredBy = deliveryForm.deliveredBy.trim()
+  if (!deliveredBy) {
+    ElMessage.warning('请填写交付人')
+    return
+  }
+  const id = ticketId.value
+  patchReviewBusy.value = true
+  try {
+    const view = await confirmPatchDelivery(id, deliveredBy)
+    if (unmounted || id !== ticketId.value) return
+    applyPatchReview(view)
+    deliveryDialogVisible.value = false
+    ElMessage.success('已确认交付，工单进入 RESOLVED 终态')
+    await loadAll(false)
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`交付失败：${errorText(e)}`)
+    }
+  } finally {
+    patchReviewBusy.value = false
+  }
+}
+
+async function handleDownloadDelivery() {
+  const delivery = patchReview.value?.delivery
+  if (!delivery) {
+    ElMessage.warning('尚未交付，暂无可下载的 .patch')
+    return
+  }
+  const id = ticketId.value
+  try {
+    const res = await fetch(patchDeliveryDownloadUrl(id), { headers: { Accept: 'text/x-diff' } })
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`
+      try {
+        const body = (await res.json()) as { code?: string; message?: string }
+        detail = body.message ?? body.code ?? detail
+      } catch {
+        // Non-JSON error body: keep the HTTP status text.
+      }
+      if (id === ticketId.value) {
+        ElMessage.error(`下载已交付 .patch 失败：${detail}`)
+      }
+      return
+    }
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = delivery.filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    if (id === ticketId.value) {
+      ElMessage.error(`下载已交付 .patch 失败：${errorText(e)}`)
+    }
   }
 }
 
@@ -1303,6 +1831,14 @@ watch(
     audits.value = []
     impact.value = null
     impactError.value = ''
+    patchReview.value = null
+    patchReviewError.value = ''
+    patchReviewBusy.value = false
+    reviewDialogVisible.value = false
+    deliveryDialogVisible.value = false
+    reviewForm.reviewer = ''
+    reviewForm.reason = ''
+    deliveryForm.deliveredBy = ''
     await loadAll(false)
   }
 )

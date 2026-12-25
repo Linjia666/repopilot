@@ -27,7 +27,11 @@ public final class TicketStateMachine {
         INVESTIGATION_CONCLUDED,
         CONFIRM_ROOT_CAUSE,
         REINVESTIGATE,
-        REJECT
+        REJECT,
+        PATCH_APPROVED,
+        PATCH_REJECTED,
+        PATCH_REWORK_REQUESTED,
+        PATCH_DELIVERED
     }
 
     private TicketStateMachine() {
@@ -52,6 +56,10 @@ public final class TicketStateMachine {
                 case OPEN, INVESTIGATING, WAITING_REVIEW -> Status.REJECTED;
                 default -> throw illegal(current, action);
             };
+            case PATCH_APPROVED -> require(current, Status.FIXING, Status.VERIFYING, action);
+            case PATCH_REJECTED -> require(current, Status.FIXING, Status.FIXING, action);
+            case PATCH_REWORK_REQUESTED -> require(current, Status.FIXING, Status.WAITING_REVIEW, action);
+            case PATCH_DELIVERED -> require(current, Status.VERIFYING, Status.RESOLVED, action);
         };
     }
 

@@ -451,3 +451,39 @@ CREATE TABLE IF NOT EXISTS impact_item (
     KEY idx_impact_item_status (analysis_id, item_status),
     CONSTRAINT fk_impact_item_analysis FOREIGN KEY (analysis_id) REFERENCES impact_analysis (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_patch_review (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    investigation_task_id BIGINT NOT NULL,
+    patch_suggestion_id BIGINT NOT NULL,
+    patch_version INT NOT NULL,
+    patch_validation_id BIGINT NOT NULL,
+    diff_hash CHAR(64) NOT NULL,
+    decision VARCHAR(24) NOT NULL,
+    reviewer VARCHAR(64) NOT NULL,
+    reason VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_patch_review_ticket (ticket_id, id),
+    KEY idx_patch_review_patch (patch_suggestion_id, id),
+    CONSTRAINT fk_patch_review_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_patch_delivery (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    review_id BIGINT NOT NULL,
+    patch_suggestion_id BIGINT NOT NULL,
+    patch_version INT NOT NULL,
+    patch_validation_id BIGINT NOT NULL,
+    diff_hash CHAR(64) NOT NULL,
+    filename VARCHAR(200) NOT NULL,
+    diff_bytes BIGINT NOT NULL,
+    delivered_by VARCHAR(64) NOT NULL,
+    delivered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_patch_delivery_ticket (ticket_id),
+    KEY idx_patch_delivery_review (review_id),
+    CONSTRAINT fk_patch_delivery_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

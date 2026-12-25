@@ -22,6 +22,10 @@ class TicketStateMachineTest {
         assertEquals(Status.REJECTED, TicketStateMachine.next(Status.OPEN, Action.REJECT));
         assertEquals(Status.REJECTED, TicketStateMachine.next(Status.INVESTIGATING, Action.REJECT));
         assertEquals(Status.REJECTED, TicketStateMachine.next(Status.WAITING_REVIEW, Action.REJECT));
+        assertEquals(Status.VERIFYING, TicketStateMachine.next(Status.FIXING, Action.PATCH_APPROVED));
+        assertEquals(Status.FIXING, TicketStateMachine.next(Status.FIXING, Action.PATCH_REJECTED));
+        assertEquals(Status.WAITING_REVIEW, TicketStateMachine.next(Status.FIXING, Action.PATCH_REWORK_REQUESTED));
+        assertEquals(Status.RESOLVED, TicketStateMachine.next(Status.VERIFYING, Action.PATCH_DELIVERED));
     }
 
     @Test
@@ -34,11 +38,25 @@ class TicketStateMachineTest {
         assertIllegal(Status.WAITING_REVIEW, Action.START_INVESTIGATION);
         assertIllegal(Status.WAITING_REVIEW, Action.INVESTIGATION_CONCLUDED);
         for (Action action : Action.values()) {
-            assertIllegal(Status.FIXING, action);
-            assertIllegal(Status.VERIFYING, action);
+            if (action != Action.PATCH_APPROVED && action != Action.PATCH_REJECTED
+                    && action != Action.PATCH_REWORK_REQUESTED) {
+                assertIllegal(Status.FIXING, action);
+            }
+            if (action != Action.PATCH_DELIVERED) {
+                assertIllegal(Status.VERIFYING, action);
+            }
             assertIllegal(Status.RESOLVED, action);
             assertIllegal(Status.REJECTED, action);
         }
+        assertIllegal(Status.OPEN, Action.PATCH_APPROVED);
+        assertIllegal(Status.OPEN, Action.PATCH_REJECTED);
+        assertIllegal(Status.OPEN, Action.PATCH_REWORK_REQUESTED);
+        assertIllegal(Status.OPEN, Action.PATCH_DELIVERED);
+        assertIllegal(Status.WAITING_REVIEW, Action.PATCH_APPROVED);
+        assertIllegal(Status.WAITING_REVIEW, Action.PATCH_REJECTED);
+        assertIllegal(Status.WAITING_REVIEW, Action.PATCH_REWORK_REQUESTED);
+        assertIllegal(Status.WAITING_REVIEW, Action.PATCH_DELIVERED);
+        assertIllegal(Status.FIXING, Action.PATCH_DELIVERED);
     }
 
     @Test
