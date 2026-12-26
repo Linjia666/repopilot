@@ -22,6 +22,10 @@ public interface PatchValidationMapper {
     PatchValidation findLatestByPatchId(@Param("patchId") Long patchId);
 
     @Select("SELECT * FROM patch_validation WHERE patch_suggestion_id = #{patchId} "
+            + "AND status NOT IN ('PENDING', 'RUNNING') ORDER BY id DESC LIMIT 1")
+    PatchValidation findLatestTerminalByPatchId(@Param("patchId") Long patchId);
+
+    @Select("SELECT * FROM patch_validation WHERE patch_suggestion_id = #{patchId} "
             + "AND status IN ('PENDING', 'RUNNING') ORDER BY id DESC LIMIT 1")
     PatchValidation findActiveByPatchId(@Param("patchId") Long patchId);
 

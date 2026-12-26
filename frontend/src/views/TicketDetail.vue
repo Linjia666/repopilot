@@ -581,6 +581,13 @@
                 <pre class="text-block">{{ patchReview.candidate.diff }}</pre>
               </el-collapse-item>
             </el-collapse>
+            <div v-if="patchReview.candidate.patchValidationId != null" style="margin-bottom: 12px">
+              <div class="section-title" style="margin-bottom: 4px">候选补丁测试质量</div>
+              <TestQualityPanel
+                :validation-id="patchReview.candidate.patchValidationId"
+                :validation-status="patchReview.candidate.validationStatus"
+              />
+            </div>
           </template>
 
           <div class="toolbar" style="margin-bottom: 6px">
@@ -1027,6 +1034,7 @@ import {
   shortHash
 } from '../utils/patchReview'
 import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
+import TestQualityPanel from '../components/TestQualityPanel.vue'
 
 const route = useRoute()
 const router = useRouter()

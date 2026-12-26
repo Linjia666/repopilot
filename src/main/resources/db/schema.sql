@@ -487,3 +487,62 @@ CREATE TABLE IF NOT EXISTS ticket_patch_delivery (
     KEY idx_patch_delivery_review (review_id),
     CONSTRAINT fk_patch_delivery_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS test_quality_summary (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    patch_validation_id BIGINT NOT NULL,
+    report_status VARCHAR(24) NOT NULL,
+    reason_code VARCHAR(40) NULL,
+    reason VARCHAR(500) NULL,
+    parse_note VARCHAR(500) NULL,
+    test_verdict VARCHAR(24) NOT NULL,
+    validation_status VARCHAR(24) NOT NULL,
+    total_count INT NULL,
+    passed_count INT NULL,
+    failed_count INT NULL,
+    error_count INT NULL,
+    skipped_count INT NULL,
+    case_duration_ms BIGINT NULL,
+    report_file_count INT NULL,
+    cases_truncated TINYINT(1) NOT NULL DEFAULT 0,
+    coverage_status VARCHAR(24) NOT NULL DEFAULT 'NOT_AVAILABLE',
+    line_coverage_pct DECIMAL(5,2) NULL,
+    branch_coverage_pct DECIMAL(5,2) NULL,
+    baseline_validation_id BIGINT NULL,
+    baseline_report_status VARCHAR(24) NULL,
+    compare_status VARCHAR(24) NOT NULL DEFAULT 'NOT_COMPARED',
+    compare_note VARCHAR(500) NULL,
+    new_failure_count INT NULL,
+    fixed_failure_count INT NULL,
+    unchanged_failure_count INT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_test_quality_summary_validation (patch_validation_id),
+    KEY idx_test_quality_summary_baseline (baseline_validation_id),
+    CONSTRAINT fk_test_quality_summary_validation FOREIGN KEY (patch_validation_id)
+        REFERENCES patch_validation (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS test_case_result (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    summary_id BIGINT NOT NULL,
+    patch_validation_id BIGINT NOT NULL,
+    suite_name VARCHAR(500) NULL,
+    classname VARCHAR(500) NULL,
+    test_name VARCHAR(500) NOT NULL,
+    case_key_hash CHAR(64) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    duration_ms BIGINT NULL,
+    failure_message VARCHAR(1000) NULL,
+    failure_detail VARCHAR(4000) NULL,
+    compare_tag VARCHAR(24) NOT NULL DEFAULT 'NONE',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    KEY idx_test_case_summary (summary_id, id),
+    KEY idx_test_case_validation (patch_validation_id, id),
+    KEY idx_test_case_status (summary_id, status),
+    KEY idx_test_case_compare (summary_id, compare_tag),
+    CONSTRAINT fk_test_case_summary FOREIGN KEY (summary_id)
+        REFERENCES test_quality_summary (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

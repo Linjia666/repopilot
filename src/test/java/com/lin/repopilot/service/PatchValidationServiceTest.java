@@ -14,6 +14,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -446,5 +447,46 @@ class PatchValidationServiceTest {
         row.setStatus("PENDING");
         row.setImage("repopilot-sandbox-maven:17");
         return row;
+    }
+
+    @Test
+    void persistsTestQualityAfterValidationFinishedWithSurefireFrame() {
+        TestQualityService tq = mock(TestQualityService.class);
+        service.setTestQualityService(tq);
+        stubRun("READY", DIFF, new SandboxRunResult(true, false, 14, null, null,
+                "Tests run: 1, Failures: 1", "\nM 0 0 1\nE\n"));
+
+        service.runJob(VALIDATION_ID);
+
+        verify(validationMapper).markFinished(eq(VALIDATION_ID), eq("TEST_FAILED"), any(), any(), any(),
+                eq(14), any(), any(LocalDateTime.class));
+        verify(tq).persistAfterValidation(VALIDATION_ID, "TEST_FAILED", 14, "\nM 0 0 1\nE\n");
+    }
+
+    @Test
+    void doesNotPersistTestQualityWhenValidationLostTerminalUpdateRace() {
+        TestQualityService tq = mock(TestQualityService.class);
+        service.setTestQualityService(tq);
+        stubRun("READY", DIFF, new SandboxRunResult(true, false, 0, null, null, "[INFO] ok", "frame"));
+        when(validationMapper.markFinished(eq(VALIDATION_ID), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(0);
+
+        service.runJob(VALIDATION_ID);
+
+        verify(tq, never()).persistAfterValidation(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void testQualityHookExceptionDoesNotCorruptStoredValidationStatus() {
+        TestQualityService tq = mock(TestQualityService.class);
+        doThrow(new RuntimeException("db down")).when(tq)
+                .persistAfterValidation(anyLong(), any(), any(), any());
+        service.setTestQualityService(tq);
+        stubRun("READY", DIFF, new SandboxRunResult(true, false, 0, null, null, "[INFO] ok", "frame"));
+
+        service.runJob(VALIDATION_ID);
+
+        verify(validationMapper, times(1)).markFinished(eq(VALIDATION_ID), eq("PASSED"), isNull(), isNull(),
+                any(), eq(0), any(), any(LocalDateTime.class));
     }
 }

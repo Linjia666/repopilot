@@ -53,6 +53,14 @@ public class PatchValidationService {
     private final RepositoryMutationLock mutationLock;
     private final SecretScanner secretScanner;
 
+    /** Optional collaborator injected via setter to keep the original 11-arg constructor compatible. */
+    private TestQualityService testQualityService;
+
+    @Autowired
+    public void setTestQualityService(TestQualityService testQualityService) {
+        this.testQualityService = testQualityService;
+    }
+
     @Autowired
     public PatchValidationService(PatchValidationMapper validationMapper, PatchSuggestionMapper patchMapper,
                                   InvestigationTaskMapper taskMapper, SnapshotMapper snapshotMapper,
@@ -278,13 +286,21 @@ public class PatchValidationService {
         }
         SandboxResultClassifier.Classified classified = SandboxResultClassifier.classify(raw);
         String logText = sanitizeLog(raw.rawOutput(), cfg.getMaxLogChars(), mavenRepo);
-        finish(validationId, classified.status(), classified.errorCode(),
+        boolean stored = finish(validationId, classified.status(), classified.errorCode(),
                 classified.errorMessage() == null ? null : clip(classified.errorMessage(), MAX_ERROR_CHARS),
                 logText, raw.exitCode(), startedNanos);
+        if (stored && testQualityService != null) {
+            try {
+                testQualityService.persistAfterValidation(validationId, classified.status(), raw.exitCode(),
+                        raw.surefireFrame());
+            } catch (RuntimeException e) {
+                log.error("Test quality hook failed for validation {}: {}", validationId, e.getClass().getName());
+            }
+        }
     }
 
-    private void finish(Long validationId, String status, String errorCode, String errorMessage,
-                        String logText, Integer exitCode, long startedNanos) {
+    private boolean finish(Long validationId, String status, String errorCode, String errorMessage,
+                           String logText, Integer exitCode, long startedNanos) {
         long durationMs = durationMs(startedNanos);
         try {
             int updated = validationMapper.markFinished(validationId, status, clip(errorCode, MAX_CODE_CHARS),
@@ -292,11 +308,13 @@ public class PatchValidationService {
             if (updated != 1) {
                 log.warn("Patch validation {} was no longer active; result not persisted", validationId);
             }
+            log.info("Patch validation {} finished: status={}, exitCode={}, durationMs={}",
+                    validationId, status, exitCode, durationMs);
+            return updated == 1;
         } catch (RuntimeException e) {
             log.error("Failed to persist result for patch validation {}: {}", validationId, e.getClass().getName());
+            return false;
         }
-        log.info("Patch validation {} finished: status={}, exitCode={}, durationMs={}",
-                validationId, status, exitCode, durationMs);
     }
 
     private String sanitizeLog(String raw, int maxChars, Path mavenRepo) {

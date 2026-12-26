@@ -836,3 +836,54 @@ export interface ImpactAnalysisView {
   updatedAt: string
   items: ImpactItemView[]
 }
+
+// ---------- Phase 10: test quality ----------
+
+export type TestCaseStatus = 'PASSED' | 'FAILED' | 'ERROR' | 'SKIPPED'
+
+export interface TestCaseResultView {
+  id: number
+  summaryId: number
+  patchValidationId: number
+  suiteName: string | null
+  classname: string | null
+  testName: string
+  status: TestCaseStatus | string
+  durationMs: number | null
+  failureMessage: string | null
+  failureDetail: string | null
+  compareTag: string
+}
+
+export interface TestQualitySummaryView {
+  id: number | null
+  patchValidationId: number
+  reportStatus: 'AVAILABLE' | 'NOT_AVAILABLE' | string
+  reasonCode: string | null
+  reason: string | null
+  parseNote: string | null
+  testVerdict: 'PASSED' | 'FAILED' | 'ALL_SKIPPED' | 'NOT_AVAILABLE' | string
+  validationStatus: string
+  totalCount: number | null
+  passedCount: number | null
+  failedCount: number | null
+  errorCount: number | null
+  skippedCount: number | null
+  caseDurationMs: number | null
+  reportFileCount: number | null
+  casesTruncated: boolean
+  coverageStatus: string
+  lineCoveragePct: number | null
+  branchCoveragePct: number | null
+  baselineValidationId: number | null
+  baselineReportStatus: string | null
+  compareStatus: string
+  compareNote: string | null
+  newFailureCount: number | null
+  fixedFailureCount: number | null
+  unchangedFailureCount: number | null
+  caseListTruncated: boolean
+  cases: TestCaseResultView[]
+  createdAt: string | null
+  updatedAt: string | null
+}

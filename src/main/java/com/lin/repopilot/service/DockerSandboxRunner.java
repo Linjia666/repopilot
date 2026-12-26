@@ -23,7 +23,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class DockerSandboxRunner implements SandboxRunner {
 
-    private static final int MAX_CAPTURED_BYTES = 262_144;
     private static final int QUICK_TIMEOUT_SECONDS = 15;
     private static final int CLEANUP_TIMEOUT_SECONDS = 15;
     private static final List<String> STRIPPED_ENV = List.of(
@@ -58,7 +57,8 @@ public class DockerSandboxRunner implements SandboxRunner {
                     "构造沙箱命令失败：" + safeMessage(e));
         }
         Process process = null;
-        BoundedOutputCollector collector = new BoundedOutputCollector(MAX_CAPTURED_BYTES);
+        BoundedOutputCollector collector = new BoundedOutputCollector(
+                SurefireFrameCodec.HEAD_COLLECT_BYTES, SurefireFrameCodec.TAIL_COLLECT_BYTES);
         try {
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.redirectErrorStream(true);
@@ -84,14 +84,16 @@ public class DockerSandboxRunner implements SandboxRunner {
             boolean finished = process.waitFor(request.hardTimeoutSeconds(), TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
-                return new SandboxRunResult(true, true, null, null, null, collector.text());
+                SurefireFrameCodec.FrameParts parts = SurefireFrameCodec.extract(collector.text());
+                return new SandboxRunResult(true, true, null, null, null, parts.logOutput(), parts.frame());
             }
             int exitCode = process.exitValue();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
             while (reader.isAlive() && System.nanoTime() < deadline) {
                 reader.join(100);
             }
-            return new SandboxRunResult(true, false, exitCode, null, null, collector.text());
+            SurefireFrameCodec.FrameParts parts = SurefireFrameCodec.extract(collector.text());
+            return new SandboxRunResult(true, false, exitCode, null, null, parts.logOutput(), parts.frame());
         } catch (IOException e) {
             return SandboxRunResult.notStarted(SandboxResultClassifier.ERR_ERROR,
                     "启动 docker 进程失败：" + safeMessage(e));
@@ -169,12 +171,30 @@ public class DockerSandboxRunner implements SandboxRunner {
     private record ProcessResult(int exitCode, String output) {
     }
 
+    /**
+     * Keeps the first {@code maxHeadBytes} bytes verbatim and routes subsequent overflow bytes into a
+     * fixed circular tail buffer of {@code maxTailBytes}. Head and tail never overlap, and the middle
+     * section dropped between them is explicitly marked. With {@code maxTailBytes == 0} it behaves
+     * exactly like the previous head-only bounded collector.
+     */
     static final class BoundedOutputCollector {
-        private final int maxBytes;
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        private final int maxHeadBytes;
+        private final int maxTailBytes;
+        private final ByteArrayOutputStream head;
+        private final byte[] tail;
+        private int tailStart;
+        private int tailLength;
+        private boolean middleDropped;
 
         BoundedOutputCollector(int maxBytes) {
-            this.maxBytes = maxBytes;
+            this(maxBytes, 0);
+        }
+
+        BoundedOutputCollector(int maxHeadBytes, int maxTailBytes) {
+            this.maxHeadBytes = maxHeadBytes;
+            this.maxTailBytes = maxTailBytes;
+            this.head = new ByteArrayOutputStream(Math.min(maxHeadBytes, 8192));
+            this.tail = new byte[Math.max(0, maxTailBytes)];
         }
 
         void consume(InputStream in) {
@@ -183,9 +203,12 @@ public class DockerSandboxRunner implements SandboxRunner {
                 int read;
                 while ((read = in.read(chunk)) != -1) {
                     synchronized (this) {
-                        int remaining = maxBytes - buffer.size();
-                        if (remaining > 0) {
-                            buffer.write(chunk, 0, Math.min(read, remaining));
+                        int headPart = Math.min(read, Math.max(0, maxHeadBytes - head.size()));
+                        if (headPart > 0) {
+                            head.write(chunk, 0, headPart);
+                        }
+                        if (maxTailBytes > 0 && read > headPart) {
+                            writeTail(chunk, headPart, read - headPart);
                         }
                     }
                 }
@@ -194,8 +217,40 @@ public class DockerSandboxRunner implements SandboxRunner {
             }
         }
 
+        private void writeTail(byte[] src, int offset, int len) {
+            int writePos = (tailStart + tailLength) % maxTailBytes;
+            if (writePos + len <= maxTailBytes) {
+                System.arraycopy(src, offset, tail, writePos, len);
+            } else {
+                int firstLen = maxTailBytes - writePos;
+                System.arraycopy(src, offset, tail, writePos, firstLen);
+                System.arraycopy(src, offset + firstLen, tail, 0, len - firstLen);
+            }
+            if (tailLength + len <= maxTailBytes) {
+                tailLength += len;
+            } else {
+                int dropped = tailLength + len - maxTailBytes;
+                tailStart = (tailStart + dropped) % maxTailBytes;
+                tailLength = maxTailBytes;
+                middleDropped = true;
+            }
+        }
+
         synchronized String text() {
-            return buffer.toString(StandardCharsets.UTF_8);
+            if (maxTailBytes == 0 || tailLength == 0) {
+                return head.toString(StandardCharsets.UTF_8);
+            }
+            StringBuilder sb = new StringBuilder(head.size() + tailLength + 64);
+            sb.append(head.toString(StandardCharsets.UTF_8));
+            sb.append(middleDropped ? "\n…（中间输出已省略）\n" : "\n");
+            byte[] tailBytes = new byte[tailLength];
+            int firstLen = Math.min(tailLength, maxTailBytes - tailStart);
+            System.arraycopy(tail, tailStart, tailBytes, 0, firstLen);
+            if (tailLength > firstLen) {
+                System.arraycopy(tail, 0, tailBytes, firstLen, tailLength - firstLen);
+            }
+            sb.append(new String(tailBytes, StandardCharsets.UTF_8));
+            return sb.toString();
         }
     }
 }

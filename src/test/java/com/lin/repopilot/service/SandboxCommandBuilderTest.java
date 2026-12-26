@@ -86,4 +86,33 @@ class SandboxCommandBuilderTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> SandboxCommandBuilder.dockerRunCommand(bad, "repopilot-sbx-x"));
     }
+
+    @Test
+    void scriptEmitsBoundedSurefireFrameOnlyAroundTestOutcomeAndKeepsExitCodes() {
+        String script = SandboxCommandBuilder.script(request());
+        assertTrue(script.contains("emit_surefire()"));
+        assertTrue(script.contains("target/surefire-reports"));
+        assertTrue(script.contains("-gt 200"));
+        assertTrue(script.contains("-gt 131072"));
+        assertTrue(script.contains("__RP_SUREFIRE_V1_BEGIN__"));
+        assertTrue(script.contains("__RP_SUREFIRE_V1_END__"));
+        // Called exactly three times: timeout(13), test failure(14), and normal exit(0).
+        assertEquals(2, script.split("emit_surefire; exit", -1).length - 1);
+        assertTrue(script.contains("\nemit_surefire\nexit 0\n"));
+        assertTrue(script.endsWith("exit 0\n"));
+        // Apply and compile failure branches must still exit directly without reporting stale tests.
+        assertTrue(script.contains("if [ $ec -ne 0 ]; then exit 12; fi\n"));
+        assertFalse(script.contains("exit 12; emit_surefire"));
+        assertFalse(script.contains("http://"));
+        assertFalse(script.contains("https://"));
+    }
+
+    @Test
+    void scriptKeepsNetworklessOfflineReadOnlyIsolation() {
+        String script = SandboxCommandBuilder.script(request());
+        assertFalse(script.contains("curl"));
+        assertFalse(script.contains("wget"));
+        assertFalse(script.contains("mvn install"));
+        assertFalse(script.contains("dependency:get"));
+    }
 }

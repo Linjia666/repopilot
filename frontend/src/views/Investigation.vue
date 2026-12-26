@@ -570,6 +570,12 @@
               <div v-else class="empty-hint">
                 该版本尚未进行沙箱验证。点击右上角「沙箱验证」在隔离容器内应用 diff 并离线编译/测试。
               </div>
+              <TestQualityPanel
+                v-if="sandboxValidation"
+                :validation-id="sandboxValidation.id"
+                :validation-status="sandboxValidation.status"
+                style="margin-bottom: 14px"
+              />
             </template>
 
             <h3 class="report-h">
@@ -687,6 +693,7 @@ import type {
 import { errorText, formatDuration, statusType } from '../utils/format'
 import { patchStatusTag, sandboxStatusTag } from '../utils/patchReview'
 import SourceViewer from '../components/SourceViewer.vue'
+import TestQualityPanel from '../components/TestQualityPanel.vue'
 
 const route = useRoute()
 const router = useRouter()

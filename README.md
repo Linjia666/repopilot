@@ -1,6 +1,6 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。第 8 期实现「影响范围分析」（`impact_analysis` / `impact_item` 两张新表；以工单自身快照的最新 SUCCESS 索引为基准，从工单关联业务模块代码关联与最新 CONCLUDED 调查报告证据出发，**只沿 `RESOLVED` 调用边**做上游调用方/下游被调用方 BFS（深度 ≤3、每方向 ≤100 条），产出受影响业务模块（含代码关联命中受影响符号的其它模块）、API/数据表/流程/文档资产、相关测试与配置文件的静态事实，每条附文件/行/基准索引 job 证据或业务引用（无可解析代码位置时不伪造位置）；可选异步 LLM 推断只产出单独标注的 `LLM_INFERENCE` 项（默认 `glm-4-flash`，无 `BIGMODEL_API_KEY` 时标记 `SKIPPED_NO_LLM` 不伪造），输出经类别/长度/路径/行号校验与脱敏、丢弃伪造或越界引用并记 note，失败不触碰静态事实；仅 `LLM_INFERENCE` 可由人工确认转为 `HUMAN_CONFIRMED` 并记录确认人与只追加审计，确认后仍留在模型推断分区；影响分析只展示，不注入调查提示词、不作为调查证据，静态事实只来自确定性代码与索引映射）。第 9 期实现「人工审核与已批准补丁交付（G2/G3）」（新增 `ticket_patch_review` / `ticket_patch_delivery` 两表，均 `CREATE TABLE IF NOT EXISTS`、未 ALTER 既有表、仅 `ticket_id` 外键；`TicketStateMachine` 新增四条迁移：G2 批准 `FIXING→VERIFYING`、G2 驳回 `FIXING→FIXING`（`lock_version++`）、G2 返工 `FIXING→WAITING_REVIEW`、G3 交付 `VERIFYING→RESOLVED`；服务端解析「最新关联调查任务 → 最新补丁版本 `patch_suggestion` → 最新沙箱验证 `patch_validation`」并现算 diff SHA-256 绑定产物，批准仅允许补丁 `READY` 且最新验证 `PASSED`、**无豁免通道**；重复批准仅精确同元组且工单处于 `VERIFYING/RESOLVED` 时幂等 200 不重复审计，其它冲突 `409 PATCH_REVIEW_CONFLICT`，不满足条件 `409 PATCH_NOT_APPROVABLE`；G3 交付校验 G2 已批准 + 验证 `PASSED` + 无更新版本 + 哈希/字节数/文件名复核，交付后 `RESOLVED` 并写只追加审计，下载只导出已交付 `.patch` 并复核哈希，**不写目标仓库、不建分支、不提 PR**；审核人/交付人仅为本地受信标识而非登录认证；前端在工单详情新增「补丁审核与交付」卡片与批准/驳回/返工/交付弹窗；旧 Patch API 与既有测试保持通过）。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。第 8 期实现「影响范围分析」（`impact_analysis` / `impact_item` 两张新表；以工单自身快照的最新 SUCCESS 索引为基准，从工单关联业务模块代码关联与最新 CONCLUDED 调查报告证据出发，**只沿 `RESOLVED` 调用边**做上游调用方/下游被调用方 BFS（深度 ≤3、每方向 ≤100 条），产出受影响业务模块（含代码关联命中受影响符号的其它模块）、API/数据表/流程/文档资产、相关测试与配置文件的静态事实，每条附文件/行/基准索引 job 证据或业务引用（无可解析代码位置时不伪造位置）；可选异步 LLM 推断只产出单独标注的 `LLM_INFERENCE` 项（默认 `glm-4-flash`，无 `BIGMODEL_API_KEY` 时标记 `SKIPPED_NO_LLM` 不伪造），输出经类别/长度/路径/行号校验与脱敏、丢弃伪造或越界引用并记 note，失败不触碰静态事实；仅 `LLM_INFERENCE` 可由人工确认转为 `HUMAN_CONFIRMED` 并记录确认人与只追加审计，确认后仍留在模型推断分区；影响分析只展示，不注入调查提示词、不作为调查证据，静态事实只来自确定性代码与索引映射）。第 9 期实现「人工审核与已批准补丁交付（G2/G3）」（新增 `ticket_patch_review` / `ticket_patch_delivery` 两表，均 `CREATE TABLE IF NOT EXISTS`、未 ALTER 既有表、仅 `ticket_id` 外键；`TicketStateMachine` 新增四条迁移：G2 批准 `FIXING→VERIFYING`、G2 驳回 `FIXING→FIXING`（`lock_version++`）、G2 返工 `FIXING→WAITING_REVIEW`、G3 交付 `VERIFYING→RESOLVED`；服务端解析「最新关联调查任务 → 最新补丁版本 `patch_suggestion` → 最新沙箱验证 `patch_validation`」并现算 diff SHA-256 绑定产物，批准仅允许补丁 `READY` 且最新验证 `PASSED`、**无豁免通道**；重复批准仅精确同元组且工单处于 `VERIFYING/RESOLVED` 时幂等 200 不重复审计，其它冲突 `409 PATCH_REVIEW_CONFLICT`，不满足条件 `409 PATCH_NOT_APPROVABLE`；G3 交付校验 G2 已批准 + 验证 `PASSED` + 无更新版本 + 哈希/字节数/文件名复核，交付后 `RESOLVED` 并写只追加审计，下载只导出已交付 `.patch` 并复核哈希，**不写目标仓库、不建分支、不提 PR**；审核人/交付人仅为本地受信标识而非登录认证；前端在工单详情新增「补丁审核与交付」卡片与批准/驳回/返工/交付弹窗；旧 Patch API 与既有测试保持通过）。第 10 期实现「测试质量验证中心」（新增 `test_quality_summary` / `test_case_result` 两表挂 `patch_validation`，仅 `CREATE TABLE IF NOT EXISTS`、不 ALTER 旧表；不新建执行器，仅扩展既有 Docker 沙箱脚本输出有界 Surefire base64 回传帧，`BoundedOutputCollector` 改「头 128KB + 尾 160KB」双段保留并在入库日志前剥离帧；纯 JDK DOM 解析 `TEST-*.xml` 防 XXE、脱敏截断输出用例四态 `PASSED/FAILED/ERROR/SKIPPED`、耗时与失败摘要，测试结论只认沙箱执行与报告、LLM 不参与判定；解析失败/无报告/未执行到测试/超限一律 `NOT_AVAILABLE` 且计数为 `NULL` 不判通过；与同任务上一补丁版本的最新终态验证或显式指定基线按用例键哈希差集比较 `新增失败/修复失败/持续失败`，跳过不算修复也不算新增失败；覆盖率因离线无 JaCoCo 恒为 `NOT_AVAILABLE` 不估算；新增 2 个测试质量查询/基线对比 API 与共享前端 `TestQualityPanel`，嵌入调查页沙箱验证区与工单详情「补丁审核与交付」卡片，测试质量只展示不改 G2/G3 门槛；旧 API、旧 DTO 与既有 383 测试保持通过）。
 
 ## 技术栈
 
@@ -30,7 +30,7 @@ RepoPilot/
 ├─ src/main/java/com/lin/repopilot/
 │  ├─ common/                     ApiResponse、ErrorCode、BizException、全局异常处理
 │  ├─ config/                     AppProperties、克隆/索引/调查线程池、ProxyConfig
-│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch / tickets / business-modules / ticket-modules / impact-analysis / patch-review 接口
+│  ├─ controller/                 repositories / clone-jobs / snapshots / index-jobs / investigations / patch / patch-validations(test-quality) / tickets / business-modules / ticket-modules / impact-analysis / patch-review 接口
 │  ├─ service/                    UrlValidator、GitHubApiClient、RepositoryService、
 │  │                              CloneWorker、WorkspaceManager、GitTreeInspector、
 │  │                              FileTreeService、SensitiveRules、Languages、TextLines、
@@ -48,20 +48,21 @@ RepoPilot/
 │  │                              BusinessContextSupport、BusinessModuleService、BusinessModuleImportService、
 │  │                              TicketModuleLinkService、ImpactStaticAnalyzer、ImpactAnalysisService、
 │  │                              ImpactInferenceService、ImpactInferenceWorker、
-│  │                              PatchReviewSupport、PatchReviewService、PatchDeliveryService
-│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule/ImpactAnalysis/ImpactItem/TicketPatchReview/TicketPatchDelivery）
+│  │                              PatchReviewSupport、PatchReviewService、PatchDeliveryService、
+│  │                              SurefireFrameCodec、SurefireReportParser、TestQualityService
+│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule/ImpactAnalysis/ImpactItem/TicketPatchReview/TicketPatchDelivery/TestQualitySummary/TestCaseResult；另扩展 PatchValidationMapper）
 │  └─ model/                      entity / dto
 ├─ docker/sandbox/Dockerfile      沙箱镜像派生文件（maven:3.9-eclipse-temurin-17 + git，USER 1000:1000）
-├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller、业务模块服务/导入/工单关联审计/Controller、影响分析静态分析/编排/推断/Controller、补丁审核/交付服务与 Controller）
+├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller、业务模块服务/导入/工单关联审计/Controller、影响分析静态分析/编排/推断/Controller、补丁审核/交付服务与 Controller、Surefire 帧编解码与 XML 解析/测试质量服务与 Controller）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
 │     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation / TicketList / TicketDetail / BusinessModuleList / BusinessModuleDetail
-│     ├─ components/              SourceViewer（纯文本源码查看器）
-│     ├─ utils/                   ticket.ts / business.ts / impact.ts / patchReview.ts（枚举标签、推断状态与校验状态文案、diff 统计与审核结论标签）
-│     └─ api/                     http / repositories / investigations / tickets / businessModules / impactAnalysis / patchReviews / types
+│     ├─ components/              SourceViewer（纯文本源码查看器）、TestQualityPanel（测试质量共享面板）
+│     ├─ utils/                   ticket.ts / business.ts / impact.ts / patchReview.ts / testQuality.ts（枚举标签、推断状态与校验状态文案、diff 统计与审核结论标签、测试质量状态与对比标签）
+│     └─ api/                     http / repositories / investigations / tickets / businessModules / impactAnalysis / patchReviews / testQuality / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md、phase9-patch-review-delivery.md）
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）、第 8 期（29-32）与第 9 期（33-37）截图
+├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md、phase9-patch-review-delivery.md、phase10-test-quality.md）
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）、第 8 期（29-32）、第 9 期（33-37）与第 10 期（38-42）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -723,6 +724,50 @@ npm run dev
 - **诚实口径**：真实 `glm-4-flash` 生成的 v1/v2 补丁均未真正修掉 `notifyId` 幂等（引用了夹具中不存在的 `isIdempotent` / `isCreditProcessed` 方法），且沙箱验证因离线 Maven 插件版本缺失为 `DEPENDENCY_UNAVAILABLE`（非 `PASSED`）。按约定**不伪造 PASSED、不手写补丁塞库**，G2 批准 / 返工成功路径、G3 交付 / 下载成功路径未实机走通，仅由单元测试覆盖并单列于下方已知限制与 [`docs/evaluation/phase9-patch-review-delivery.md`](docs/evaluation/phase9-patch-review-delivery.md) §6。
 - 自动化验证：全量 `./mvnw -o test` **383/383** 通过；前端 `npm run build` 通过；截图 `33-ticket-patch-review-fixing.png`、`34-ticket-patch-reject-dialog.png`、`35-ticket-patch-rejected.png`、`36-ticket-patch-v2-after-reject.png`、`37-ticket-patch-review-backend-unreachable.png`。双轴评审结论与修复见下方「测试」与 [`docs/evaluation/phase9-patch-review-delivery.md`](docs/evaluation/phase9-patch-review-delivery.md)。
 
+## 测试质量验证中心（第 10 期）
+
+测试质量面板**只展示**，不修改 `TicketStateMachine` 与 G2/G3 审核门槛；测试通过/失败结论**只来自 Docker 沙箱实际执行状态与 Surefire XML 报告，LLM 不参与判定通过**。验收细节与实机原始结果见 [`docs/evaluation/phase10-test-quality.md`](docs/evaluation/phase10-test-quality.md)。
+
+### 沙箱 Surefire 帧采集（不新建执行器）
+
+- `SandboxCommandBuilder` 脚本新增 `emit_surefire`：仅在进入 `mvn test` 的分支（退出码 0 / 14 / 13）扫描 `/work/target/surefire-reports/TEST-*.xml`，输出 `__RP_SUREFIRE_V1_BEGIN__ … __RP_SUREFIRE_V1_END__` 包裹的文本帧（`M <count> <bytes> <oversize>` + 每文件 `F <size> <base64>` + `E`）；脚本末行仍为 `exit 0`，原有退出码语义（apply 10/15、compile 12/11、test 14/13、成功 0）完全不变。
+- 有界上限（代码常量，不写入 `application.properties`）：最多 `200` 个报告文件、单文件原始字节 ≤`128KB`、整包原始总字节 ≤`128KB`；任一超限置 `oversize=1` → 整次 `NOT_AVAILABLE`（`reasonCode=TRUNCATED`），绝不把不完整报告当全通过。
+- `BoundedOutputCollector` 改为**头 128KB + 尾 160KB**双段保留（中部超出时插入「…（中间输出已省略）」标记），保证尾部帧不被前置日志挤掉；硬超时也走同一 `SurefireFrameCodec.extract` 拆分，落库 `log_text` 前剥离帧并沿用 ANSI/密钥脱敏与 `maxLogChars` 截断。
+- `SandboxRunResult` 增加 `surefireFrame` 字段并保留原 6 参构造器；`PatchValidationService` 保留 11 参构造器并以 `@Autowired` setter 注入 `TestQualityService`（字段判空 + 异常隔离），在 `markFinished` 写入验证终态成功后触发 `persistAfterValidation`（独立事务原子写 summary+cases），`StartupRecovery` 不改。
+
+### Surefire XML 解析与诚实结论规则（`SurefireReportParser` / `TestQualityService`）
+
+- 纯 JDK DOM 解析，禁用 DOCTYPE、外部实体与外部 DTD（防 XXE）；支持 `<testsuite>` 与 `<testsuites>`。用例状态：`failure`→`FAILED`、`error`→`ERROR`、`skipped`→`SKIPPED`、其余 `PASSED`；耗时 `time` 秒转毫秒；失败摘要取 `message`/`type`/首行与堆栈文本，去 ANSI/控制字符并经 `SecretScanner` 脱敏后截断（DB 列宽 `message` 1000、`detail` 4000、名称 500）。
+- `reportStatus`：`AVAILABLE` / `NOT_AVAILABLE`。未执行到测试（沙箱状态非 `PASSED`/`TEST_FAILED`）、无 `TEST-*.xml`、帧缺失/不完整、base64 或 XML 解析异常、`oversize` 超限均为 `NOT_AVAILABLE`，`testVerdict='NOT_AVAILABLE'` 且**所有计数与耗时存 `NULL` 而非 0**；历史验证（如 #12/#13）无 Surefire 帧，不回放日志正则猜测试数。
+- `testVerdict`：`FAILED`（沙箱 `TEST_FAILED` 或报告失败/错误数 >0 或 suite 计数属性与明细不一致——宁判未通过）；`PASSED`（沙箱 `PASSED` 且 failures/errors=0 且 `total>0` 且属性与明细一致）；`ALL_SKIPPED`（沙箱 `PASSED` 且 `total>0` 且全部用例 `SKIPPED`）。`testcase` 为空视为 `NO_REPORT` 的 `NOT_AVAILABLE`。
+- 明细落库上限 `MAX_PERSISTED_CASES=2000`：超限时 summary 计数仍按完整解析统计、`cases_truncated=true`，且**不做基线差集**防漏判；接口内嵌 `cases` 最多返回 500 条（`caseListTruncated`）。
+- 覆盖率：离线 `~/.m2` 无 JaCoCo、容器 `--network none` 不联网下载，本期不注入 JaCoCo，`coverage_status` 恒为 `NOT_AVAILABLE`、`line_coverage_pct` / `branch_coverage_pct` 恒为 `NULL`，前端显示 `覆盖率 NOT_AVAILABLE（未采集，不估算）`。
+
+### 基线来源与差集规则
+
+- 基线是同一快照下另一笔终态 `patch_validation`。自动基线：同 `investigation_task_id` 下**严格取 `version < 当前版本` 的最大补丁版本**（不回退更老版本），取其最新一笔**终态**验证（`findLatestTerminalByPatchId`，状态非 `PENDING/RUNNING`）；找不到则 `compareStatus='NOT_COMPARED'`、`baseline_validation_id=NULL`，对比计数为 `NULL` 而非 0。基线或当前报告非 `AVAILABLE` 时同样 `NOT_COMPARED` 并写明原因。
+- 显式基线（`POST .../baseline` 传 `baselineValidationId`）：先校验 `baselineValidationId >= 1`（否则 `400 INVALID_PARAMETER`）、基线验证存在（否则 `404 PATCH_VALIDATION_NOT_FOUND`）、非当前验证自身、非 `PENDING/RUNNING`、与当前验证 `snapshot_id` 相同（否则 `409 TEST_QUALITY_BASELINE_INVALID`）；显式基线校验在摘要落库检查之前完成；传 `null`/`{}` 恢复自动基线。重算只读已存 summary/cases（同事务删旧 cases 批量写回），**不重跑沙箱**，失败请求不修改原基线数据。
+- 按 `case_key_hash = SHA-256(classname + '\0' + testName)` 匹配：`NEW_FAILURE`（本次 `FAILED/ERROR` 且基线无此用例或基线非失败/错误）、`FIXED_FAILURE`（基线 `FAILED/ERROR` 且本次 `PASSED`）、`UNCHANGED_FAILURE`（两侧均 `FAILED/ERROR`）；**本次 `SKIPPED` 不算修复也不算新增失败**（`compare_tag='NONE'`，并在 `compareNote` 说明）。差集同时给 summary 三个计数与逐用例 `compare_tag`。
+
+### 数据库表与 API（仅新增 2 表、2 端点、1 错误码）
+
+- `test_quality_summary`：`patch_validation_id`（`NOT NULL`、唯一键、`REFERENCES patch_validation(id) ON DELETE CASCADE`）与完整报告/计数/覆盖率/基线对比字段。
+- `test_case_result`：外键只挂 `summary_id`（`ON DELETE CASCADE`）；`patch_validation_id` 为普通列（避免双外键级联路径），带索引与明细字段。
+- API（旧 DTO 与 `SandboxValidationView` 不变）：
+  - `GET /api/patch-validations/{validationId}/test-quality`：验证不存在 `404 PATCH_VALIDATION_NOT_FOUND`；验证存在但尚无摘要行 → 200 合成 `NOT_AVAILABLE`（`id=null`，`reasonCode` 区分 `VALIDATION_RUNNING` / `SUMMARY_MISSING`）；有摘要返回 `TestQualitySummaryView`（含最多 500 条 `cases`）。
+  - `POST /api/patch-validations/{validationId}/test-quality/baseline`：body `{"baselineValidationId": 123}`（`null`/省略恢复自动基线），重算返回最新 `TestQualitySummaryView`。
+
+### 前端共享组件
+
+- `components/TestQualityPanel.vue`（props：`validationId`、`validationStatus`）+ `api/testQuality.ts` + `utils/testQuality.ts`：嵌入 `Investigation.vue` 沙箱验证区块和 `TicketDetail.vue`「补丁审核与交付」卡片的「候选补丁测试质量」区。
+- 展示报告状态/测试结论 tag、沙箱状态、五类计数（`NULL` 显示 `-`）、耗时、覆盖率 `NOT_AVAILABLE` 徽标与「LLM 不参与判定」说明、基线对比与错误提示（409/404 内联 Alert + `ElMessage`）、可过滤与可展开堆栈的用例表。`NOT_AVAILABLE` 时显示原因 Alert、**不渲染用例表格**；切换 `validationId` 清空旧数据与基线输入；验证已到终态但摘要尚未提交（`id=null`）时做最多 4 次、间隔 2.5s 的有界静默重试。
+
+### 实机走查与自动化摘要（2026-12-26）
+
+- 夹具独立仓库 `target/scratch/phase6-payment-demo` 固定 `maven-resources-plugin:3.3.1` / `maven-compiler-plugin:3.14.1` / `maven-surefire-plugin:3.5.4` 与 `junit-jupiter:5.12.2` 并新增 4 用例测试（2 常规 + 1 幂等缺陷断言 + 1 `@Disabled`），在夹具仓库提交新 commit `8fb590d`（不改 Java 主代码；RepoPilot 仓库未 git 写，`HEAD` 保持 `049cb60`）。新快照 #12（`snapshots/eb3ce09c-…`）+ 索引 job #14 `SUCCESS` + 新工单 3 经真实 `glm-4-flash` 调查进入 `FIXING`（工单 1 保持 `FIXING/lockVersion 4` 未动）。
+- 实机矩阵（全部走正式 `POST /patch/validate` API 真实沙箱执行）：v1 `baseline-manual` → #14 `TEST_FAILED`（报告 `AVAILABLE`/`FAILED`，4 例 2 过/1 败/1 跳过，`NOT_COMPARED`）；v2 `manual-test-construct` → #15 `TEST_FAILED`（`AVAILABLE`/`FAILED`，1 过/2 败/1 跳过，自动基线 #14 `new=1 fixed=0 same=1`）；v3 `manual-fixture-construct` → #16 **`PASSED`**（`AVAILABLE`/`PASSED`，3 过/1 跳过，自动基线 #15 `new=0 fixed=2 same=0`；显式基线改 #14 得 `fixed=1`，已恢复自动基线）；v4 `manual-compile-construct` → #17 `COMPILE_FAILED`（`NOT_AVAILABLE` 计数全 NULL）；v5 真实 `glm-4-flash`（id=12）→ #18 `COMPILE_FAILED`（调用幻觉方法 `accountService.isCreditProcessed`，`NOT_AVAILABLE` 计数全 NULL）；历史 #12/#13 查询 200 `NOT_AVAILABLE`；显式跨快照基线 #12 在 UI 触发 409 `TEST_QUALITY_BASELINE_INVALID` 且不污染原基线。
+- 自动化：`mvn test` 全量 **431/431**（旧 383 + 新增 48，`BUILD SUCCESS`）；前端 `npm run build` 通过；截图 `38`–`42` 已生成并逐张核对。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -753,7 +798,10 @@ npm run dev
 - `ticket_patch_review`（第 9 期）：`ticket_id`（唯一外键，`ON DELETE CASCADE`）、`investigation_task_id`、`patch_suggestion_id`、`patch_version`、`patch_validation_id`、`diff_hash CHAR(64)`（补丁 `diff_text` 的 SHA-256）、`decision`（`APPROVED / REJECTED / REWORK_REQUESTED`）、`reviewer`（64）、`reason`（500，脱敏）、`created_at`；索引 `(ticket_id, id)`；**仅 `ticket_id` 外键**（不建补丁/验证/任务外键，保证补丁或验证行被清理后审核历史仍可查）
 - `ticket_patch_delivery`（第 9 期）：`ticket_id`（外键级联）、`review_id`、`investigation_task_id`、`patch_suggestion_id`、`patch_version`、`patch_validation_id`、`diff_hash CHAR(64)`、`filename`（255，服务端生成 `repopilot-ticket-{ticketId}-patch-v{version}.patch`）、`diff_bytes`（交付 diff 的 UTF-8 字节数）、`delivered_by`（64）、`delivered_at`；唯一键 `uk_patch_delivery_ticket (ticket_id)`（每工单至多一条交付记录）；索引 `(ticket_id, id)`；仅 `ticket_id` 外键
 
-除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
+- `test_quality_summary`（第 10 期）：`patch_validation_id`（`NOT NULL`、唯一键 `uk_test_quality_validation`、外键 `REFERENCES patch_validation(id) ON DELETE CASCADE`）、`report_status`（`AVAILABLE / NOT_AVAILABLE`）、`reason_code`（`NOT_EXECUTED / NO_REPORT / FRAME_INVALID / PARSE_ERROR / TRUNCATED` 等）、`reason`（500）、`parse_note`（500）、`test_verdict`（`PASSED / FAILED / ALL_SKIPPED / NOT_AVAILABLE`）、`validation_status`（24）、计数 `total_count/passed_count/failed_count/error_count/skipped_count`（INT 可空，`NOT_AVAILABLE` 为 NULL）、`case_duration_ms` BIGINT 可空、`report_file_count`、`cases_truncated`、`coverage_status`（恒 `NOT_AVAILABLE`）、`line_coverage_pct/branch_coverage_pct`（DECIMAL 可空恒 NULL）、`baseline_validation_id`（普通 BIGINT 无外键）、`baseline_report_status`、`compare_status`（`COMPARED / NOT_COMPARED`）、`compare_note`（500）、`new_failure_count/fixed_failure_count/unchanged_failure_count`（可空）、`created_at/updated_at`
+- `test_case_result`（第 10 期）：`summary_id`（外键 `REFERENCES test_quality_summary(id) ON DELETE CASCADE`）、`patch_validation_id`（普通 BIGINT 列，不建第二条外键避免双级联路径）、`suite_name/classname/test_name`（500）、`case_key_hash CHAR(64)`（`SHA-256(classname+'\0'+testName)`）、`status`（16，`PASSED/FAILED/ERROR/SKIPPED`）、`duration_ms`、`failure_message`（1000）、`failure_detail`（4000）、`compare_tag`（24，`NONE / NEW_FAILURE / FIXED_FAILURE / UNCHANGED_FAILURE`）、`created_at`；索引 `(patch_validation_id)`、`(summary_id)`
+
+除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；`test_quality_summary.patch_validation_id` 与 `test_case_result.summary_id` 均为 `ON DELETE CASCADE`（`test_case_result.patch_validation_id` 无外键，仅作查询冗余列）；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
 
 ## API 契约
 
@@ -824,6 +872,8 @@ npm run dev
 | `POST /api/tickets/{id}/patch-delivery` `{deliveredBy}` | G3 确认交付：`deliveredBy` 必填；需工单 `VERIFYING`（或 `RESOLVED` 已有交付的幂等复核）且 G2 已批准、补丁 `READY`、最新验证 `PASSED`、元组/哈希/字节数/文件名一致；写 `ticket_patch_delivery`、`VERIFYING→RESOLVED`、`PATCH_DELIVERY` 审计，`200 TicketPatchReviewView`；不写目标仓库/不建分支/不提 PR；非 `VERIFYING/RESOLVED` → `409 INVALID_STATE_TRANSITION`；未批准/不满足条件 → `409 PATCH_NOT_DELIVERED`；元组冲突 → `409 PATCH_REVIEW_CONFLICT` |
 | `GET /api/tickets/{id}/patch-delivery` | 查询该工单最新交付记录 `200 PatchDeliveryView`；工单不存在 `404 TICKET_NOT_FOUND`；从未交付 `404 PATCH_DELIVERY_NOT_FOUND` |
 | `GET /api/tickets/{id}/patch-delivery/download` | 下载**已交付** `.patch`（`200`，`text/x-diff; charset=UTF-8`，`Content-Disposition: attachment; filename="repopilot-ticket-{ticketId}-patch-v{version}.patch"`，`Content-Length`）；无交付记录/复核失败（审核/补丁/验证/哈希/字节数/文件名不一致）→ `409 PATCH_NOT_DELIVERED`；工单不存在 `404 TICKET_NOT_FOUND` |
+| `GET /api/patch-validations/{validationId}/test-quality` | 测试质量查询（第 10 期）：验证不存在 `404 PATCH_VALIDATION_NOT_FOUND`；尚无摘要行返回 200 合成 `NOT_AVAILABLE`（`id=null`，计数全 null）；有摘要返回 `TestQualitySummaryView`（`cases` 最多 500 条 + `caseListTruncated`） |
+| `POST /api/patch-validations/{validationId}/test-quality/baseline` | 重算基线差集（第 10 期）：body `{"baselineValidationId": N}`（`null`/省略恢复自动基线），只读已存明细不重跑沙箱，返回 200 `TestQualitySummaryView`；`baselineValidationId < 1` `400 INVALID_PARAMETER`；基线验证不存在 `404 PATCH_VALIDATION_NOT_FOUND`；自身/运行中/跨快照/当前无摘要 `409 TEST_QUALITY_BASELINE_INVALID` |
 
 错误码：
 
@@ -877,6 +927,7 @@ npm run dev
 | `PATCH_NOT_APPROVABLE` | 409 | G2 补丁审核不满足批准/返工条件：无候选补丁、补丁非 `READY`、补丁不属最新关联调查任务或非最新版本、无最新沙箱验证、验证 `PENDING/RUNNING`、验证非 `PASSED`（无豁免通道）、`diffHash` 为空 |
 | `PATCH_REVIEW_CONFLICT` | 409 | 当前补丁版本 + 验证 + 哈希元组已存在审核记录（重复驳回/返工或驳回后同元组再审核），或已批准但元组/请求不一致 |
 | `PATCH_NOT_DELIVERED` | 409 | G3 交付或下载不满足条件：工单未处于已批准状态、无 `APPROVED` 审核、补丁/验证/哈希/字节数/文件名复核不一致、`RESOLVED` 但无交付记录或下载尚无交付记录 |
+| `TEST_QUALITY_BASELINE_INVALID` | 409 | 测试质量基线无效：基线为当前验证自身、非终态（`PENDING/RUNNING`）、与当前验证跨快照，或当前验证测试质量摘要尚未落库 |
 
 ## 安全基线实现映射
 
@@ -900,6 +951,7 @@ npm run dev
 18. **密钥扫描最小化（第 5 期）**：只在索引阶段扫描 Java 与配置允许清单内的非敏感文件；敏感文件（`.env`、`*.pem`、`*.key` 等）与其它非 Java/非配置文件不读内容，仅计 `files_skipped_sensitive`；超过 `max-file-bytes` 的文件跳过、行按 `max-line-chars` 截断后匹配，命中总数/单文件命中数超限时如实置 `truncated=true`；命中只保存 `path + line_no + 类型 + 掩码片段`（前 2/后 2 字符或私钥固定掩码），完整凭据与原始行不落库、不写日志、不返回 API；沙箱日志脱敏会把多行私钥的头部与密钥体一并掩码；未新增任何外部依赖或调试入口。
 19. **影响范围分析事实/推断分离（第 8 期）**：静态事实只由确定性代码产出——只查询 `resolution_status='RESOLVED'` 且调用方/被调用方符号非空的调用边（专用 Mapper 查询，UNRESOLVED 边既不遍历也不计入事实）、只读基准 `indexed_file`、只做模块资产与代码关联的精确键匹配、测试/配置路径白名单匹配；不读取源码内容（配置文件仅记路径与行 1）、不调用 LLM。模型推断使用独立线程池（core 1 / max 1 / 队列 2 / 拒绝即 `FAILED`），输入仅由静态事实摘要组成（不含原始工单文本），提示词声明不可信数据与“不得基于 UNRESOLVED 下确定结论、只可引用静态事实出现过的文件路径”；模型输出经类别白名单、单行/多行长度上限、脱敏（`TicketTextProcessor`）、基准索引路径存在性与行号范围校验，非法项丢弃并记 `inference_note`，无有效项或非法 JSON 标 `FAILED` 不写任何推断项，失败/异常不影响既有静态事实；模型上下文与输出不写日志、不返回原始提示词。人工确认只在 `LLM_INFERENCE → HUMAN_CONFIRMED` 条件更新，记录确认人与只追加审计；影响分析不注入调查提示词、不作为调查证据，不修改 `TicketStateMachine` / `TicketWorkflowService` / `Investigation*`。
 20. **人工审核与已批准补丁交付（第 9 期）**：G2 批准**无豁免通道**——只有补丁 `READY` 且最新沙箱验证 `PASSED` 才允许批准/返工，验证 `PENDING/RUNNING/APPLY_FAILED/COMPILE_FAILED/TEST_FAILED/DEPENDENCY_UNAVAILABLE/TIMEOUT/FAILED` 一律 `409 PATCH_NOT_APPROVABLE`，只能驳回；批准/交付的产物由服务端解析（最新关联调查任务 → 最新补丁版本 → 最新验证）并现算 `diff_text` SHA-256 绑定 `diff_hash`，不信任前端提交的补丁/验证/哈希；重复批准仅精确同 `(patchSuggestionId, patchValidationId, diffHash)` 元组且工单处于 `VERIFYING/RESOLVED` 时幂等 200 且不重复写审计，其余重复/变更 `409 PATCH_REVIEW_CONFLICT`；驳回/返工 `reason` 与 `reviewer`/`deliveredBy` 经 `TicketTextProcessor` 清洗脱敏与长度校验后落库/写审计；所有状态迁移与审计在同一事务内、持 `TicketMutationLock` 条件更新；G3 交付与下载都走同一 `artifactProblem` 复核链（交付记录/审核 `APPROVED`/补丁 `READY`/验证 `PASSED`/元组与版本一致/`diff_hash` 与 `diff_bytes` 一致/服务端生成文件名格式），下载只输出数据库内已交付的 `diff_text`，未交付/复核失败一律 409 不返回 diff；交付与下载不写目标仓库工作区、不建分支、不提交、不推送、不调用 GitHub API；审核人/交付人为本地受信标识非登录认证，前端只读展示并明示「以服务端校验为准」。
+21. **测试质量验证可信边界（第 10 期）**：测试结论只认 Docker 沙箱实际退出状态与容器内 Surefire XML 报告，LLM 完全不参与判定；Surefire 报告经 stdout 有界 base64 帧回传（最多 200 文件、单文件 128KB、总 128KB），超限置 `oversize` 整次 `NOT_AVAILABLE`（`TRUNCATED`）绝不按缺省样本判通过；`BoundedOutputCollector` 头 128KB+尾 160KB 保留且正常完成与硬超时分支均在落库 `log_text` 前剥离帧；XML 解析强制禁用 DOCTYPE、外部实体与外部 DTD 防 XXE；失败摘要/堆栈经 `SecretScanner.redactText` 脱敏、去 ANSI/控制字符并按列宽截断后入库；`NOT_AVAILABLE` 计数存 `NULL` 不填 0、历史验证不回放日志估算测试数；覆盖率未采集到 JaCoCo 时恒 `NOT_AVAILABLE` 不估算；基线重算仅对已落库明细做确定性哈希集合差（校验同快照/非运行中/非自身），不重新执行目标代码、不修改 G2/G3 审批规则。
 
 ## 已知限制与残余风险
 
@@ -985,6 +1037,11 @@ npm run dev
   - **无认证与单实例**：`reviewer` / `deliveredBy` 是本地受信字符串（前端只读取自 `repopilot.operator` 并标注「本地受信标识，非登录认证」），无 RBAC/多租户/审批流/双人复核；`TicketMutationLock` 仅单 JVM 内生效，多实例并发下依赖 `status + lock_version` 条件更新与 `ticket_patch_delivery.ticket_id` 唯一键，未做多实例压测。
   - **其他边界**：同一工单只保留一条交付记录（`uk_patch_delivery_ticket`），`RESOLVED` 后不支持再交付新补丁或撤销交付（终态）；`ticket_patch_review` 仅 `ticket_id` 外键，删除工单会级联删除审核/交付记录（审计行保留在 `ticket_audit`）；`diff_bytes` 按 UTF-8 字节数记录与复核，未考虑补丁文本在其它编码下的字节差异；审核/交付记录的 `detail_json` 中 `reason` 与 `diffHash` 非空，但 `patch_validation_id` 对应的验证行若被清理不影响审核历史展示（仅记录 id 与哈希）；离线沙箱、`PatchReviewSupport` 静态工具与 Bean 混合、`sha256Hex` 与 `TicketTextProcessor` 的重复实现等评审 judgement call 保留（见验收文档 §5）。
   - **前端**：`TicketDetail.vue` 行数继续增加（未拆分组件），补丁审核卡片与三个弹窗的浏览器点击仅覆盖「驳回补丁」全流程与「刷新/后端不可达」；批准二次确认弹窗、要求返工弹窗、交付弹窗与下载按钮未做浏览器级真实点击；未做移动端适配与 code splitting。
+- **测试质量验证中心（第 10 期）**：
+  - **覆盖率未采集**：离线 `~/.m2` 无 JaCoCo，沙箱 `--network none` 无法下载，`coverage_status` 恒 `NOT_AVAILABLE`、百分比恒 NULL，未实机展示真实行/分支覆盖率数值。
+  - **边界路径实机覆盖有限**：`<error>` 用例、`ALL_SKIPPED` 结论、`cases_truncated`（>2000 明细 / >500 展示）、`TRUNCATED`（超 128KB 帧或 160KB 尾缓冲导致帧截断）仅在单测覆盖，实机矩阵未触发；参数化用例若出现完全相同的 `classname+testName` 键会在 `baseByKey` 单值 Map 中合并（Surefire 默认参数化名称带索引不冲突）。
+  - **测试质量仅展示、不做 G2 门槛**：本期刻意不把测试质量结论接入 G2 审批；若补丁沙箱 `PASSED` 即可满足既有批准条件（与第 9 期规则一致）。构造验证用 `manual-*` 补丁改变了新工单 3 的最新补丁候选（最终候选为模型 v5 #12），Phase 9 工单 1 未受影响。
+  - **本地标识与并发**：基线重算无 RBAC（本地调用）；`updateBaseline` 与验证落库并发时以事务串行化写入（无跨实例分布式锁，多实例压测未做）；`TestQualityPanel` 终态后静默重试最多 4 次（共约 10 秒），极端慢事务下需手动点「刷新测试质量」。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
@@ -1065,7 +1122,7 @@ npm run dev
 
 ```bash
 # 非 Spring 单元测试（无需数据库）
-mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest,TicketStateMachineTest,TicketTextProcessorTest,TicketServiceTest,TicketWorkflowServiceTest,TicketReconcileJobTest,RepositoryServiceTicketGuardTest,TicketControllerTest,BusinessModuleServiceTest,BusinessModuleImportServiceTest,TicketModuleLinkServiceTest,BusinessModuleControllerTest,ImpactStaticAnalyzerTest,ImpactInferenceServiceTest,ImpactAnalysisServiceTest,ImpactAnalysisControllerTest,PatchReviewServiceTest,PatchDeliveryServiceTest,PatchReviewControllerTest,StartupRecoveryTest'
+mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTreeServicePathTest,GitTreeInspectorTest,JavaParserSettingsTest,JavaCodeAnalyzerTest,TextLinesTest,SourceServiceTest,SearchCodeContentToolTest,ProxyConfigTest,IndexPersistenceServiceTest,IndexWorkerTest,IndexJobServiceTest,InvestigationToolboxTest,InvestigationReportValidatorTest,InvestigationWorkerTest,InvestigationServiceTest,InvestigationLlmClientTest,UnifiedDiffGeneratorTest,PatchEditValidatorTest,PatchPromptBuilderTest,PatchGenerationServiceTest,SecretScannerTest,SecretScanServiceTest,SandboxCommandBuilderTest,SandboxResultClassifierTest,PatchValidationServiceTest,TicketStateMachineTest,TicketTextProcessorTest,TicketServiceTest,TicketWorkflowServiceTest,TicketReconcileJobTest,RepositoryServiceTicketGuardTest,TicketControllerTest,BusinessModuleServiceTest,BusinessModuleImportServiceTest,TicketModuleLinkServiceTest,BusinessModuleControllerTest,ImpactStaticAnalyzerTest,ImpactInferenceServiceTest,ImpactAnalysisServiceTest,ImpactAnalysisControllerTest,PatchReviewServiceTest,PatchDeliveryServiceTest,PatchReviewControllerTest,SurefireFrameCodecTest,SurefireReportParserTest,TestQualityServiceTest,TestQualityControllerTest,StartupRecoveryTest'
 ```
 
 2026-12-25 第 9 期（人工审核与已批准补丁交付，含 code-review 双轴修复后重跑）全量 `mvn test`：**383** 个测试全部通过（`Tests run: 383, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 37.926 s`，含需 MySQL 的 `RepoPilotApplicationTests`；较第 8 期 342 增加 41 个：`PatchReviewServiceTest` 19、`PatchDeliveryServiceTest` 16、`PatchReviewControllerTest` 6，`TicketStateMachineTest` 仍 5 个但迁移用例已更新；日志 `target/scratch/mvn-test-phase9.log`）。前端 `npm run build` 通过（`vue-tsc --noEmit && vite build`，`✓ 1659 modules transformed`，`✓ built in 14.30s`，仅既有 chunk >500kB 提示；日志 `target/scratch/frontend-build-phase9.log`）。
@@ -1133,6 +1190,14 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - `PatchDeliveryServiceTest`（第 9 期，16 个，Mock Mapper/事务/状态机协作，真实 `PatchReviewSupport`）：交付成功（插入交付记录 `filename`/`diff_bytes` + `VERIFYING→RESOLVED` + `PATCH_DELIVERY` 审计 detail 含 reviewId/filename/diffBytes）；非 `VERIFYING/RESOLVED` → `INVALID_STATE_TRANSITION`；`VERIFYING` 但无 `APPROVED` 审核/审核元组不一致/补丁非 `READY`/验证非 `PASSED`/哈希不一致 → `PATCH_NOT_DELIVERED` 或 `PATCH_REVIEW_CONFLICT`；`RESOLVED` 无交付记录 `PATCH_NOT_DELIVERED`；`RESOLVED` 已有交付且复核通过幂等 200 不重复写审计；重复交付时产物被篡改（哈希不符、`diff_bytes` 不符（评审修复新增）、文件名校验）→ `PATCH_NOT_DELIVERED`；`GET` 无交付 `PATCH_DELIVERY_NOT_FOUND`；下载成功返回文件名与 diff 文本；下载无交付/哈希不符/字节数不符/文件名非法 → `409 PATCH_NOT_DELIVERED`；工单不存在 `TICKET_NOT_FOUND`；参数校验；锁冲突 `TICKET_CONFLICT`。
 - `PatchReviewControllerTest`（第 9 期，6 个，独立 MockMvc + `GlobalExceptionHandler`，首位注册 `ByteArrayHttpMessageConverter`）：`GET /patch-review` 200 与 404 `TICKET_NOT_FOUND`；`POST /patch-review` 200 与 400/409 映射；`GET /patch-review/{reviewId}` 200/404；`POST /patch-delivery` 200 与 409 映射；`GET /patch-delivery` 200/404 `PATCH_DELIVERY_NOT_FOUND`；`GET /patch-delivery/download` 200（`Content-Type: text/x-diff; charset=UTF-8`、`Content-Disposition: attachment; filename="…"`、字节内容）与 409/404 映射。
 
+2026-12-26 第 10 期（测试质量验证中心，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`）：**431** 个测试全部通过（`Tests run: 431, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 39.905 s`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 383 用例零修改断言保持通过，新增 48 个：`SurefireFrameCodecTest` 9、`SurefireReportParserTest` 10、`TestQualityServiceTest` 19、`TestQualityControllerTest` 5，以及 `SandboxCommandBuilderTest` / `PatchValidationServiceTest` 追加用例共 5 个）；日志 `target/scratch/mvn-test-phase10.log`（XML 汇总 `target/surefire-reports/TEST-*.xml` 431 / 0 / 0 / 0）。评审修复后 `./mvnw -o -DskipTests package` 通过（`Total time: 10.191 s`）。前端 `npm run build` 通过（`✓ 1664 modules transformed`、`✓ built in 23.55s`）。
+
+- 第 10 期新增/扩充测试类：
+  - `SurefireFrameCodecTest`（9 个）：帧封装/解析往返、`oversize` 与超限标记、base64 损坏与缺 `E` 尾行抛错、首尾双段 collector 保留与截断提示、带正常 stdout 混排时 `extract` 分离帧与日志。
+  - `SurefireReportParserTest`（10 个）：多 suite / `testsuites` 嵌套、四态分类、耗时换算、失败 message 回退（首行 strip）与 type 回退、超长 message/detail 截断、XML 1.0 非法控制字符与 ANSI 清理、DOCTYPE/XXE 拒绝、属性与明细不一致 `attributesMismatch`、0 用例与超上限输入。
+  - `TestQualityServiceTest`（19 个）：四种 `testVerdict` 与属性不一致保守判 `FAILED`、`NOT_AVAILABLE` 计数全 NULL、无报告不当通过、自动基线严格取最大低版本最新终态（无终态不回退更老版本、基线报告非 AVAILABLE 时不对比计数留 NULL）、显式基线校验顺序（`<1` 400、不存在 404、自身/运行中/跨快照 409、无摘要 409 `TEST_QUALITY_BASELINE_INVALID`）、新增/修复/持续失败与跳过口径、`cases_truncated` 阻断差集、重算同事务覆盖不重复行。
+  - `TestQualityControllerTest`（5 个）与 `PatchValidationServiceTest`（追加 3 个：带帧落库、剥离帧后 `log_text`、测试质量异常不影响验证终态）/ `SandboxCommandBuilderTest`（追加 2 个：`emit_surefire` 仅在 test 分支调用且脚本末行 `exit 0`、退出码常量不变）。
+
 `RepoPilotApplicationTests` 需要可用的 MySQL 与 `MYSQL_ROOT_PASSWORD`，不属于上述无需数据库的测试集合。
 
 ## 截图
@@ -1146,6 +1211,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 第 7 期：`24-business-module-list.png`（业务模块列表：支付订单 id=4、支付回调 id=3 与资产/代码关联/四态/关联工单计数）、`25-business-module-detail.png`（模块 3 详情：`lockVersion=2`、当前基准快照 11/索引 12、4 个资产、3 条代码关联 FOUND/FOUND/NOT_FOUND、关联工单 1）、`26-business-import-report.png`（导入 JSON 对话框逐条报告：`支付回调 UNCHANGED` 与 `坏模块 FAILED`“url 仅支持 http/https 协议”）、`27-ticket-detail-business-modules.png`（工单 1 详情「业务模块（1）」区块、不注入提示词/不作为证据声明、解除关联与新增 3 行审计）、`28-module-list-backend-unreachable.png`（停止后端后模块列表错误 Alert + 重试按钮，无空表格/“暂无”占位）
 - 第 8 期：`29-ticket-impact-static.png`（工单 1 影响范围分析静态事实 10 条：2 模块、5 资产、上游 `PayNotifyController.notify`、下游 `PayAccountService.credit`、`pom.xml`，每条附 `file:start-end` 与 `索引 job 12` 证据；推断区为无 key 的 `SKIPPED_NO_LLM` 空态）、`30-ticket-impact-inference.png`（`READY`、`glm-4-flash`、推断项 8 · 已确认 0，8 条 `LLM_INFERENCE` 表与「确认为事实」按钮）、`31-ticket-impact-confirmed.png`（首条人工确认后 `人工已确认` + `确认人 taylor`，其余 7 条仍 `模型推断`，审计区出现 `IMPACT_INFERENCE_CONFIRMED`）、`32-ticket-impact-backend-unreachable.png`（停止后端后点击影响分析「刷新」，卡片显示 `加载影响分析失败：SERVER_UNAVAILABLE - 无法连接后端服务…` 错误 Alert + 重试按钮，不渲染空表格）
 - 第 9 期：`33-ticket-patch-review-fixing.png`（工单 1 详情「补丁审核与交付」卡片：`FIXING / lockVersion 4`、最新调查任务 49、候选补丁 #7 v2 `READY`（`glm-4-flash`）+ 验证 #13 `DEPENDENCY_UNAVAILABLE`、Diff 摘要与可展开全文、批准/返工/交付按钮禁用、驳回可用、受限原因提示、审核记录 1 条「已驳回」）、`34-ticket-patch-reject-dialog.png`（点击「驳回补丁」后的弹窗：审核人 `taylor` 只读、理由必填、提示驳回保持 `FIXING` 与返工回 `WAITING_REVIEW`）、`35-ticket-patch-rejected.png`（真实点击「确认驳回补丁」后：工单 `FIXING / lockVersion 4`、按钮全部禁用、受限原因变为「当前补丁版本与验证结果已存在审核记录（REJECTED）…」、审核记录 1 条、审计区新增 `PATCH_REJECTED FIXING → FIXING`）、`36-ticket-patch-v2-after-reject.png`（驳回后经现有 API 生成新补丁 v2 的候选（#7/v2，验证 #13 `DEPENDENCY_UNAVAILABLE`）、v1 驳回记录保留、未验证时批准/驳回均不可用）、`37-ticket-patch-review-backend-unreachable.png`（停止后端后点击卡片「刷新」：错误 Alert `加载补丁审核与交付失败：SERVER_UNAVAILABLE - 无法连接后端服务…` + 重试按钮，0 个表格）
+- 第 10 期：`38-test-quality-new-failure.png`（调查任务 #50 切到 v2 `manual-test-construct`：沙箱验证 #15 `TEST_FAILED` 退出码 14、报告可用 + `测试未通过（FAILED）`、总 4 通过 1 失败 2 跳过 1、覆盖率 `NOT_AVAILABLE`、基线 #14 新增失败 1 / 持续失败 1 / 修复失败 0，用例表含 `新增失败`/`持续失败`/`跳过`/`通过` tag 与失败摘要）、`39-test-quality-fixed-baseline.png`（v3 `manual-fixture-construct`：沙箱验证 #16 `PASSED` 退出码 0、测试通过（PASSED）、3 通过 0 失败 1 跳过，基线 #15 修复失败 2，两条原失败用例均标绿色「修复失败」）、`40-ticket-patch-review-test-quality.png`（新工单 3 详情「补丁审核与交付」卡片：最新候选为真实 `glm-4-flash` 补丁 #12 v5 `READY` + 验证 #18 `COMPILE_FAILED`，内嵌测试质量显示 `NOT_AVAILABLE`/`无法判定`、计数全 `-`、覆盖率 `NOT_AVAILABLE`、原因 Alert、0 张用例表，下方 G2 批准/返工禁用与「无豁免」受限原因）、`41-test-quality-not-available.png`（调查页切到 v4 `manual-compile-construct` 验证 #17 `COMPILE_FAILED`：面板 `NOT_AVAILABLE` + `无法判定（NOT_AVAILABLE）`、计数全 `-`、原因 `NOT_EXECUTED`、基线对比显示 `-`，不渲染用例表）、`42-test-quality-baseline-invalid.png`（在 #16 面板输入跨快照基线 `12` 点击「应用基线对比」：内联错误 Alert `基线对比失败：TEST_QUALITY_BASELINE_INVALID - 基线验证与当前验证不属于同一快照…`，上方基线仍为 #15、`修复失败` 仍为 2，验证失败请求不污染数据）
 
 ## 协作文档
 

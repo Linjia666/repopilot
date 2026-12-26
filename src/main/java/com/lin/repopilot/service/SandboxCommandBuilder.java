@@ -80,6 +80,7 @@ public final class SandboxCommandBuilder {
         int compile = request.compileTimeoutSeconds();
         int test = request.testTimeoutSeconds();
         return "set +e\n"
+                + surefireFunction()
                 + "cat > /tmp/patch.diff || exit 30\n"
                 + "cp -R /src/. /work/ >/tmp/cp.log 2>&1 || { cat /tmp/cp.log; exit 30; }\n"
                 + "find /work -mindepth 1 -exec chmod u+w {} + 2>/dev/null || true\n"
@@ -105,8 +106,51 @@ public final class SandboxCommandBuilder {
                 + "-Duser.home=/tmp -Daether.syncContext.named.factory=noop "
                 + "-Daether.enhancedLocalRepository.trackingFilename=_repopilot_untracked test\n"
                 + "ec=$?\n"
-                + "if [ $ec -eq 124 ] || [ $ec -eq 137 ]; then exit 13; fi\n"
-                + "if [ $ec -ne 0 ]; then exit 14; fi\n"
+                + "if [ $ec -eq 124 ] || [ $ec -eq 137 ]; then emit_surefire; exit 13; fi\n"
+                + "if [ $ec -ne 0 ]; then emit_surefire; exit 14; fi\n"
+                + "emit_surefire\n"
                 + "exit 0\n";
+    }
+
+    /**
+     * Emits TEST-*.xml files from the container tmpfs workspace before the container is removed.
+     * Bounded at 200 files, 128 KB per file and 128 KB raw total; exceeding any limit sets oversize=1
+     * (never silently drops failing classes and claims PASS). Pure POSIX sh + coreutils base64/wc.
+     */
+    private static String surefireFunction() {
+        return "emit_surefire() {\n"
+                + "  d=/work/target/surefire-reports\n"
+                + "  body=/tmp/surefire-body.txt\n"
+                + "  : > \"$body\" || return 0\n"
+                + "  n=0\n"
+                + "  tot=0\n"
+                + "  over=0\n"
+                + "  if [ -d \"$d\" ]; then\n"
+                + "    for f in \"$d\"/TEST-*.xml; do\n"
+                + "      [ -f \"$f\" ] || continue\n"
+                + "      sz=$(wc -c < \"$f\" | tr -d ' ')\n"
+                + "      nextn=$((n + 1))\n"
+                + "      nexttot=$((tot + sz))\n"
+                + "      if [ \"$nextn\" -gt 200 ] || [ \"$sz\" -gt 131072 ] || [ \"$nexttot\" -gt 131072 ]; then\n"
+                + "        over=1\n"
+                + "        break\n"
+                + "      fi\n"
+                + "      b64=$(base64 < \"$f\" | tr -d '\\r\\n')\n"
+                + "      if [ -z \"$b64\" ]; then\n"
+                + "        over=1\n"
+                + "        break\n"
+                + "      fi\n"
+                + "      n=$nextn\n"
+                + "      tot=$nexttot\n"
+                + "      printf 'F %s %s\\n' \"$sz\" \"$b64\" >> \"$body\"\n"
+                + "    done\n"
+                + "  fi\n"
+                + "  printf '__RP_SUREFIRE_V1_BEGIN__\\n'\n"
+                + "  printf 'M %s %s %s\\n' \"$n\" \"$tot\" \"$over\"\n"
+                + "  cat \"$body\"\n"
+                + "  printf 'E\\n__RP_SUREFIRE_V1_END__\\n'\n"
+                + "  rm -f \"$body\"\n"
+                + "  return 0\n"
+                + "}\n";
     }
 }
