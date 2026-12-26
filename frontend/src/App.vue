@@ -5,6 +5,7 @@
       <nav class="app-nav">
         <router-link to="/" class="nav-link" exact-active-class="nav-link-active">仓库</router-link>
         <router-link to="/tickets" class="nav-link" active-class="nav-link-active">缺陷工单</router-link>
+        <router-link to="/knowledge" class="nav-link" active-class="nav-link-active">知识库</router-link>
       </nav>
       <span class="subtitle">AI 代码缺陷诊断 Agent · 仓库接入、代码索引与自主调查</span>
     </header>

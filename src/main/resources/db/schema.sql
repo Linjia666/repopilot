@@ -546,3 +546,46 @@ CREATE TABLE IF NOT EXISTS test_case_result (
     CONSTRAINT fk_test_case_summary FOREIGN KEY (summary_id)
         REFERENCES test_quality_summary (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS knowledge_entry (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    source_ticket_id BIGINT NOT NULL,
+    source_task_id BIGINT NULL,
+    repository_id BIGINT NOT NULL,
+    error_fingerprint CHAR(64) NULL,
+    title VARCHAR(200) NOT NULL,
+    root_cause TEXT NOT NULL,
+    fix_summary TEXT NOT NULL,
+    verification_summary TEXT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    redaction_applied TINYINT(1) NOT NULL DEFAULT 0,
+    edited_by VARCHAR(64) NULL,
+    published_by VARCHAR(64) NULL,
+    published_at DATETIME NULL,
+    lock_version INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_knowledge_source_ticket (source_ticket_id),
+    KEY idx_knowledge_repo_status_fp (repository_id, status, error_fingerprint),
+    KEY idx_knowledge_status_updated (status, updated_at),
+    CONSTRAINT fk_knowledge_source_ticket FOREIGN KEY (source_ticket_id)
+        REFERENCES bug_ticket (id) ON DELETE CASCADE,
+    CONSTRAINT fk_knowledge_repository FOREIGN KEY (repository_id)
+        REFERENCES repository (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS knowledge_ref (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    knowledge_id BIGINT NOT NULL,
+    ref_type VARCHAR(32) NOT NULL,
+    ref_id BIGINT NOT NULL,
+    ref_label VARCHAR(500) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_knowledge_ref (knowledge_id, ref_type, ref_id),
+    KEY idx_knowledge_ref_type (ref_type, ref_id),
+    CONSTRAINT fk_knowledge_ref_entry FOREIGN KEY (knowledge_id)
+        REFERENCES knowledge_entry (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

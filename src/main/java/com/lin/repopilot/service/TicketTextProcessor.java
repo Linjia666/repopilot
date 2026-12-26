@@ -73,7 +73,9 @@ public class TicketTextProcessor {
         return truncate(redacted.trim(), maxChars);
     }
 
-    /** Cleans, collapses whitespace to single spaces, masks credentials and hard-limits. */
+    /**
+     * Cleans, collapses whitespace to single spaces, masks credentials and hard-limits.
+     */
     public String sanitizeSingleLine(String raw, int maxChars) {
         String cleaned = clean(raw);
         if (cleaned == null) {
@@ -82,6 +84,33 @@ public class TicketTextProcessor {
         String collapsed = MULTI_SPACE.matcher(cleaned).replaceAll(" ");
         String redacted = secretScanner.redactText(collapsed, snippetChars);
         return truncate(redacted.trim(), maxChars);
+    }
+
+    /**
+     * True when cleaning + credential redaction would change the text (a sensitive value was
+     * detected and masked). Used only to flag knowledge entries for human review; raw values are
+     * never returned or logged.
+     */
+    public boolean containsRedactableSecret(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String cleaned = clean(raw);
+        if (cleaned == null) {
+            return false;
+        }
+        return !secretScanner.redactText(cleaned, snippetChars).equals(cleaned);
+    }
+
+    /**
+     * Re-runs credential redaction on already cleaned text. Returns the input unchanged when no
+     * sensitive value is detected; the raw secret is never returned.
+     */
+    public String redactStored(String text) {
+        if (text == null) {
+            return null;
+        }
+        return secretScanner.redactText(text, snippetChars);
     }
 
     public String truncate(String text, int maxChars) {

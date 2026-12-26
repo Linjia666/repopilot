@@ -8,6 +8,8 @@ import TicketList from '../views/TicketList.vue'
 import TicketDetail from '../views/TicketDetail.vue'
 import BusinessModuleList from '../views/BusinessModuleList.vue'
 import BusinessModuleDetail from '../views/BusinessModuleDetail.vue'
+import KnowledgeList from '../views/KnowledgeList.vue'
+import KnowledgeDetail from '../views/KnowledgeDetail.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -20,7 +22,9 @@ const router = createRouter({
     { path: '/tickets', name: 'ticket-list', component: TicketList },
     { path: '/tickets/:id', name: 'ticket-detail', component: TicketDetail },
     { path: '/repositories/:id/modules', name: 'business-module-list', component: BusinessModuleList },
-    { path: '/modules/:id', name: 'business-module-detail', component: BusinessModuleDetail }
+    { path: '/modules/:id', name: 'business-module-detail', component: BusinessModuleDetail },
+    { path: '/knowledge', name: 'knowledge-list', component: KnowledgeList },
+    { path: '/knowledge/:id', name: 'knowledge-detail', component: KnowledgeDetail }
   ]
 })
 

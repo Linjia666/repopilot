@@ -887,3 +887,81 @@ export interface TestQualitySummaryView {
   createdAt: string | null
   updatedAt: string | null
 }
+
+// ---------- Phase 11: knowledge ----------
+
+export type KnowledgeStatus = 'DRAFT' | 'PUBLISHED'
+
+export interface KnowledgeRefView {
+  id: number
+  refType: string
+  refId: number
+  refLabel: string
+  sortOrder: number
+}
+
+export interface KnowledgeEntryView {
+  id: number
+  sourceTicketId: number
+  sourceTicketNo: string | null
+  sourceTaskId: number | null
+  repositoryId: number
+  repositoryFullName: string | null
+  errorFingerprint: string | null
+  title: string
+  rootCause: string
+  fixSummary: string
+  verificationSummary: string
+  status: KnowledgeStatus | string
+  redactionApplied: boolean
+  editedBy: string | null
+  publishedBy: string | null
+  publishedAt: string | null
+  lockVersion: number
+  createdAt: string
+  updatedAt: string
+  refs: KnowledgeRefView[]
+  investigationTaskId: number | null
+  patchSuggestionId: number | null
+  patchValidationId: number | null
+}
+
+export interface SimilarKnowledgeItemView {
+  id: number
+  title: string
+  sourceTicketId: number
+  sourceTicketNo: string | null
+  errorFingerprint: string | null
+  matchType: string
+  fingerprintMatched: boolean
+  matchedKeywords: string[]
+  keywordScore: number
+  rootCauseExcerpt: string
+  fixSummaryExcerpt: string
+  verificationSummaryExcerpt: string
+  publishedBy: string | null
+  publishedAt: string | null
+}
+
+export interface SimilarKnowledgeView {
+  ticketId: number
+  fingerprintPresent: boolean
+  errorFingerprint: string | null
+  keywordCount: number
+  keywords: string[]
+  items: SimilarKnowledgeItemView[]
+}
+
+export interface KnowledgeUpdatePayload {
+  title: string
+  rootCause: string
+  fixSummary: string
+  verificationSummary: string
+  editedBy: string
+  lockVersion: number
+}
+
+export interface KnowledgePublishPayload {
+  operator: string
+  lockVersion: number
+}

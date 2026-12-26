@@ -21,6 +21,9 @@ import com.lin.repopilot.service.TicketStateMachine.Status;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,6 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class PatchDeliveryService {
 
+    private static final Logger log = LoggerFactory.getLogger(PatchDeliveryService.class);
+
     private final BugTicketMapper ticketMapper;
     private final TicketPatchReviewMapper reviewMapper;
     private final TicketPatchDeliveryMapper deliveryMapper;
@@ -46,6 +51,7 @@ public class PatchDeliveryService {
     private final TicketTextProcessor textProcessor;
     private final TransactionTemplate transactionTemplate;
     private final TicketMutationLock ticketLock;
+    private KnowledgeService knowledgeService;
 
     public PatchDeliveryService(BugTicketMapper ticketMapper, TicketPatchReviewMapper reviewMapper,
                                 TicketPatchDeliveryMapper deliveryMapper, PatchValidationMapper validationMapper,
@@ -66,6 +72,15 @@ public class PatchDeliveryService {
         this.ticketLock = ticketLock;
     }
 
+    /**
+     * Optional post-delivery hook for Phase 11 knowledge distillation. Kept as a setter so the
+     * existing 11-argument constructor (and every pre-Phase-11 test/caller) stays unchanged.
+     */
+    @Autowired(required = false)
+    public void setKnowledgeService(KnowledgeService knowledgeService) {
+        this.knowledgeService = knowledgeService;
+    }
+
     public PatchDeliveryView getLatestDelivery(Long ticketId) {
         ticketService.requireActive(ticketId);
         TicketPatchDelivery delivery = deliveryMapper.findLatestByTicketId(ticketId);
@@ -82,7 +97,25 @@ public class PatchDeliveryService {
         String deliveredBy = textProcessor.requireActor(request.deliveredBy(), "交付人 deliveredBy");
         synchronized (ticketLock) {
             transactionTemplate.executeWithoutResult(status -> applyDelivery(ticketId, deliveredBy));
+            notifyKnowledgeDraft(ticketId);
             return reviewService.getOverview(ticketId);
+        }
+    }
+
+    /**
+     * Creates the DRAFT knowledge entry after the delivery transaction has committed. Failures are
+     * logged (class name only) and swallowed so knowledge distillation can never break G3 delivery;
+     * the explicit knowledge-draft endpoint is idempotent and can compensate later.
+     */
+    private void notifyKnowledgeDraft(Long ticketId) {
+        if (knowledgeService == null) {
+            return;
+        }
+        try {
+            knowledgeService.ensureDraftFromResolvedTicket(ticketId);
+        } catch (RuntimeException e) {
+            log.error("Knowledge draft generation failed after delivery for ticket {}: {}",
+                    ticketId, e.getClass().getSimpleName());
         }
     }
 

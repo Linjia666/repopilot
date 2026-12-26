@@ -697,6 +697,8 @@
         </template>
       </el-card>
 
+      <SimilarKnowledgePanel v-if="ticket" :ticket-id="ticketId" />
+
       <el-card shadow="never" style="margin-bottom: 16px">
         <template #header>
           <span class="section-title">评论（{{ ticket.comments.length }}）</span>
@@ -1035,6 +1037,7 @@ import {
 } from '../utils/patchReview'
 import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
 import TestQualityPanel from '../components/TestQualityPanel.vue'
+import SimilarKnowledgePanel from '../components/SimilarKnowledgePanel.vue'
 
 const route = useRoute()
 const router = useRouter()
