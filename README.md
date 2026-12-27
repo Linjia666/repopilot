@@ -1,6 +1,24 @@
 # RepoPilot
 
-AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。第 8 期实现「影响范围分析」（`impact_analysis` / `impact_item` 两张新表；以工单自身快照的最新 SUCCESS 索引为基准，从工单关联业务模块代码关联与最新 CONCLUDED 调查报告证据出发，**只沿 `RESOLVED` 调用边**做上游调用方/下游被调用方 BFS（深度 ≤3、每方向 ≤100 条），产出受影响业务模块（含代码关联命中受影响符号的其它模块）、API/数据表/流程/文档资产、相关测试与配置文件的静态事实，每条附文件/行/基准索引 job 证据或业务引用（无可解析代码位置时不伪造位置）；可选异步 LLM 推断只产出单独标注的 `LLM_INFERENCE` 项（默认 `glm-4-flash`，无 `BIGMODEL_API_KEY` 时标记 `SKIPPED_NO_LLM` 不伪造），输出经类别/长度/路径/行号校验与脱敏、丢弃伪造或越界引用并记 note，失败不触碰静态事实；仅 `LLM_INFERENCE` 可由人工确认转为 `HUMAN_CONFIRMED` 并记录确认人与只追加审计，确认后仍留在模型推断分区；影响分析只展示，不注入调查提示词、不作为调查证据，静态事实只来自确定性代码与索引映射）。第 9 期实现「人工审核与已批准补丁交付（G2/G3）」（新增 `ticket_patch_review` / `ticket_patch_delivery` 两表，均 `CREATE TABLE IF NOT EXISTS`、未 ALTER 既有表、仅 `ticket_id` 外键；`TicketStateMachine` 新增四条迁移：G2 批准 `FIXING→VERIFYING`、G2 驳回 `FIXING→FIXING`（`lock_version++`）、G2 返工 `FIXING→WAITING_REVIEW`、G3 交付 `VERIFYING→RESOLVED`；服务端解析「最新关联调查任务 → 最新补丁版本 `patch_suggestion` → 最新沙箱验证 `patch_validation`」并现算 diff SHA-256 绑定产物，批准仅允许补丁 `READY` 且最新验证 `PASSED`、**无豁免通道**；重复批准仅精确同元组且工单处于 `VERIFYING/RESOLVED` 时幂等 200 不重复审计，其它冲突 `409 PATCH_REVIEW_CONFLICT`，不满足条件 `409 PATCH_NOT_APPROVABLE`；G3 交付校验 G2 已批准 + 验证 `PASSED` + 无更新版本 + 哈希/字节数/文件名复核，交付后 `RESOLVED` 并写只追加审计，下载只导出已交付 `.patch` 并复核哈希，**不写目标仓库、不建分支、不提 PR**；审核人/交付人仅为本地受信标识而非登录认证；前端在工单详情新增「补丁审核与交付」卡片与批准/驳回/返工/交付弹窗；旧 Patch API 与既有测试保持通过）。第 10 期实现「测试质量验证中心」（新增 `test_quality_summary` / `test_case_result` 两表挂 `patch_validation`，仅 `CREATE TABLE IF NOT EXISTS`、不 ALTER 旧表；不新建执行器，仅扩展既有 Docker 沙箱脚本输出有界 Surefire base64 回传帧，`BoundedOutputCollector` 改「头 128KB + 尾 160KB」双段保留并在入库日志前剥离帧；纯 JDK DOM 解析 `TEST-*.xml` 防 XXE、脱敏截断输出用例四态 `PASSED/FAILED/ERROR/SKIPPED`、耗时与失败摘要，测试结论只认沙箱执行与报告、LLM 不参与判定；解析失败/无报告/未执行到测试/超限一律 `NOT_AVAILABLE` 且计数为 `NULL` 不判通过；与同任务上一补丁版本的最新终态验证或显式指定基线按用例键哈希差集比较 `新增失败/修复失败/持续失败`，跳过不算修复也不算新增失败；覆盖率因离线无 JaCoCo 恒为 `NOT_AVAILABLE` 不估算；新增 2 个测试质量查询/基线对比 API 与共享前端 `TestQualityPanel`，嵌入调查页沙箱验证区与工单详情「补丁审核与交付」卡片，测试质量只展示不改 G2/G3 门槛；旧 API、旧 DTO 与既有 383 测试保持通过）。第 11 期实现「知识沉淀」（新增 `knowledge_entry` / `knowledge_ref` 两表，仅 `CREATE TABLE IF NOT EXISTS`、不 ALTER 旧表；`RESOLVED` 工单经 G3 交付事务提交后由可选 setter 钩子幂等生成 `DRAFT` 知识草稿，人工编辑后显式发布 `PUBLISHED`，未发布不参与相似推荐与公开检索；相似检索用 MySQL `error_fingerprint` 精确匹配 + 确定性关键词 `LOCATE` 匹配，不引入向量库/ES/FULLTEXT，指纹命中恒优先、严格同仓库隔离、排除自身、无指纹且关键词无命中直接返回空不硬凑；知识只作人工参考，**不注入调查提示词、不作为调查证据、不进入只读工具**，以隔离测试证明知识内容无法通过 `InvestigationReportValidator` 证据校验且绝不进入 `InvestigationWorker` 请求；全部知识文本复用 `TicketTextProcessor`/`SecretScanner` 脱敏，原始密钥不落库/不返回/不打日志，发布前二次脱敏复核；`PUBLISHED` 只读不可重复发布，编辑/发布带乐观锁；本期知识功能零 LLM 调用，旧 431 测试零删改、G1/G2/G3 规则不变）。
+AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」（GitHub 公开仓库接入、JGit 克隆与快照、Git Tree 文件树、敏感文件标记）；阶段 1 实现「代码理解与索引」（异步索引任务、符号与调用边、关键词搜索、只读源码预览）；阶段 2 实现「Agent 自主缺陷调查」（LangChain4j 接入智谱 `glm-4-flash`（默认免费保底，可配置 `glm-4-plus` 等），只读工具白名单、预算与防重复护栏、结构化诊断报告与代码级证据校验）；第 4 期实现「修复建议 Patch 生成与校验」（对 `CONCLUDED` 调查任务异步生成结构化编辑建议，逐条经确定性校验后产出 unified diff，保留历史版本并可下载 `.patch`）；第 5 期实现「Patch 沙箱验证与内容级密钥扫描」（对 `READY` 的 patch 在隔离 Docker 容器内以 `--network none`、只读挂载快照、非 root、资源限额离线执行 `git apply` / `mvn -o compile` / `mvn -o test`，结果落库并前端展示；Docker 不可用时明确 `503 SANDBOX_UNAVAILABLE` 拒绝，绝不降级到宿主机；索引时对 Java 与常见配置文件做内容级密钥正则扫描，仅存 `文件:行号 + 类型 + 脱敏片段`）；第 6 期实现「缺陷工单中心最小闭环」（`bug_ticket` / `ticket_investigation` / `ticket_audit` / `ticket_comment` 四表，工单 CRUD 与筛选，仓库/Commit/快照关联，堆栈与 TraceId 入库前控制字符清理与密钥脱敏，`OPEN → INVESTIGATING → WAITING_REVIEW → FIXING` 状态机含 `409 INVALID_STATE_TRANSITION`、`lock_version` 条件更新乐观锁与同事务只追加审计，启动既有只读调查 Agent 并由轻量对账任务推进 `WAITING_REVIEW`，`confirm-root-cause` 人工确认进入 `FIXING`，以及列表/详情最小前端）。**Patch 仅为建议**：生成/下载阶段不应用到工作区、不执行目标仓库脚本/构建/测试；只有用户显式点击「沙箱验证」才会在一次性隔离容器内离线构建/测试且不修改快照工作区；不做 git 写操作、不做向量检索；第 7 期实现「业务上下文与代码关联」（`business_module` / `business_asset` / `business_code_ref` / `ticket_business_module` 四张新表，按仓库人工维护业务模块、登记 API/数据表/流程/文档链接资产、以“文件路径 + 全限定名”关联代码并对照当前基准快照/SUCCESS 索引标记 `FOUND / NOT_FOUND / NO_INDEX / NO_SNAPSHOT` 与 `stale`、结构化 JSON 导入逐条报告成败且重复导入幂等/合并更新、工单在任意状态可关联/解除业务模块并写只追加审计但不改状态机与 `lock_version`；业务上下文只展示，不注入调查提示词、不作为证据，不做 LLM 自动映射，也不引入消息队列/向量库/图数据库/RBAC）。第 8 期实现「影响范围分析」（`impact_analysis` / `impact_item` 两张新表；以工单自身快照的最新 SUCCESS 索引为基准，从工单关联业务模块代码关联与最新 CONCLUDED 调查报告证据出发，**只沿 `RESOLVED` 调用边**做上游调用方/下游被调用方 BFS（深度 ≤3、每方向 ≤100 条），产出受影响业务模块（含代码关联命中受影响符号的其它模块）、API/数据表/流程/文档资产、相关测试与配置文件的静态事实，每条附文件/行/基准索引 job 证据或业务引用（无可解析代码位置时不伪造位置）；可选异步 LLM 推断只产出单独标注的 `LLM_INFERENCE` 项（默认 `glm-4-flash`，无 `BIGMODEL_API_KEY` 时标记 `SKIPPED_NO_LLM` 不伪造），输出经类别/长度/路径/行号校验与脱敏、丢弃伪造或越界引用并记 note，失败不触碰静态事实；仅 `LLM_INFERENCE` 可由人工确认转为 `HUMAN_CONFIRMED` 并记录确认人与只追加审计，确认后仍留在模型推断分区；影响分析只展示，不注入调查提示词、不作为调查证据，静态事实只来自确定性代码与索引映射）。第 9 期实现「人工审核与已批准补丁交付（G2/G3）」（新增 `ticket_patch_review` / `ticket_patch_delivery` 两表，均 `CREATE TABLE IF NOT EXISTS`、未 ALTER 既有表、仅 `ticket_id` 外键；`TicketStateMachine` 新增四条迁移：G2 批准 `FIXING→VERIFYING`、G2 驳回 `FIXING→FIXING`（`lock_version++`）、G2 返工 `FIXING→WAITING_REVIEW`、G3 交付 `VERIFYING→RESOLVED`；服务端解析「最新关联调查任务 → 最新补丁版本 `patch_suggestion` → 最新沙箱验证 `patch_validation`」并现算 diff SHA-256 绑定产物，批准仅允许补丁 `READY` 且最新验证 `PASSED`、**无豁免通道**；重复批准仅精确同元组且工单处于 `VERIFYING/RESOLVED` 时幂等 200 不重复审计，其它冲突 `409 PATCH_REVIEW_CONFLICT`，不满足条件 `409 PATCH_NOT_APPROVABLE`；G3 交付校验 G2 已批准 + 验证 `PASSED` + 无更新版本 + 哈希/字节数/文件名复核，交付后 `RESOLVED` 并写只追加审计，下载只导出已交付 `.patch` 并复核哈希，**不写目标仓库、不建分支、不提 PR**；审核人/交付人仅为本地受信标识而非登录认证；前端在工单详情新增「补丁审核与交付」卡片与批准/驳回/返工/交付弹窗；旧 Patch API 与既有测试保持通过）。第 10 期实现「测试质量验证中心」（新增 `test_quality_summary` / `test_case_result` 两表挂 `patch_validation`，仅 `CREATE TABLE IF NOT EXISTS`、不 ALTER 旧表；不新建执行器，仅扩展既有 Docker 沙箱脚本输出有界 Surefire base64 回传帧，`BoundedOutputCollector` 改「头 128KB + 尾 160KB」双段保留并在入库日志前剥离帧；纯 JDK DOM 解析 `TEST-*.xml` 防 XXE、脱敏截断输出用例四态 `PASSED/FAILED/ERROR/SKIPPED`、耗时与失败摘要，测试结论只认沙箱执行与报告、LLM 不参与判定；解析失败/无报告/未执行到测试/超限一律 `NOT_AVAILABLE` 且计数为 `NULL` 不判通过；与同任务上一补丁版本的最新终态验证或显式指定基线按用例键哈希差集比较 `新增失败/修复失败/持续失败`，跳过不算修复也不算新增失败；覆盖率因离线无 JaCoCo 恒为 `NOT_AVAILABLE` 不估算；新增 2 个测试质量查询/基线对比 API 与共享前端 `TestQualityPanel`，嵌入调查页沙箱验证区与工单详情「补丁审核与交付」卡片，测试质量只展示不改 G2/G3 门槛；旧 API、旧 DTO 与既有 383 测试保持通过）。第 11 期实现「知识沉淀」（新增 `knowledge_entry` / `knowledge_ref` 两表，仅 `CREATE TABLE IF NOT EXISTS`、不 ALTER 旧表；`RESOLVED` 工单经 G3 交付事务提交后由可选 setter 钩子幂等生成 `DRAFT` 知识草稿，人工编辑后显式发布 `PUBLISHED`，未发布不参与相似推荐与公开检索；相似检索用 MySQL `error_fingerprint` 精确匹配 + 确定性关键词 `LOCATE` 匹配，不引入向量库/ES/FULLTEXT，指纹命中恒优先、严格同仓库隔离、排除自身、无指纹且关键词无命中直接返回空不硬凑；知识只作人工参考，**不注入调查提示词、不作为调查证据、不进入只读工具**，以隔离测试证明知识内容无法通过 `InvestigationReportValidator` 证据校验且绝不进入 `InvestigationWorker` 请求；全部知识文本复用 `TicketTextProcessor`/`SecretScanner` 脱敏，原始密钥不落库/不返回/不打日志，发布前二次脱敏复核；`PUBLISHED` 只读不可重复发布，编辑/发布带乐观锁；本期知识功能零 LLM 调用，旧 431 测试零删改、G1/G2/G3 规则不变）。第 12 期实现「支付业务示例（真实可运行的业务场景）」：在独立夹具仓库 `target/scratch/phase6-payment-demo` 新增 1 个 commit `fbb2f22`（父 `8fb590d`，不 amend）把原 3 主类 + 4 测试的夹具升级为纯 JDK 17 可运行 HTTP 服务（订单状态机、支付记录、回调通知记录、账户入账流水、金额与状态校验、TraceId 日志），默认分支**保留可复现的重复通知重复入账故障**供 Agent 调查；通过新快照 #13 + 索引 job #15 + 工单 #8 真实 `glm-4-flash` 调查定位 `PayCallbackService.handle` 缺少 `notifyId` 幂等校验，再以明示来源的 manual 补丁 + 正式 Docker 沙箱验证证明修复后只入账一次；本期 **不新增表、不改 application.properties/schema/后端前端代码，不提前实现事件接入/运行时证据/Patch 闭环/PR 与生产恢复**，旧 486 测试零删改。
+
+## 目标架构（规划蓝图，不代表当前已全部实现）
+
+> **目标架构，不代表当前已全部实现。** 下表区分「已实现（第 0–12 期）」与「后续规划（第 13–16 期）」，规划模块本期均未实现、无表、无 API、无前端入口。
+
+**闭环愿景**：业务系统异常 → 事件接入 → 运行时证据 → Agent 调查 → 代码修复 → 人工审核 → 交付与生产恢复 → 知识沉淀。
+
+| 环节 | 对应分期 | 状态 | 当前落地内容 |
+|---|---|---|---|
+| 仓库接入 / 代码索引 / 安全基线 | 0–1 | **已实现** | 公开 GitHub 仓库接入、JGit 快照、敏感文件与密钥扫描、JavaParser 符号与调用边 |
+| Agent 调查 / 证据校验 | 2–3、6 | **已实现** | `glm-4-flash` 默认、7 个只读工具、预算与证据溯源校验、工单状态机与 G1 人工确认 |
+| Patch 生成 / 沙箱验证 / 测试质量 | 4–5、10 | **已实现** | 确定性校验 unified diff、一次性 Docker 离线沙箱、Surefire 用例级结果与基线差集 |
+| 业务上下文 / 影响分析 / G2G3 / 知识沉淀 | 7–9、11 | **已实现** | 业务模块与代码关联、静态事实 + 独立 LLM 推断、人工审核与补丁交付、脱敏知识沉淀与隔离 |
+| 真实可运行的支付业务示例 | **12（本期）** | **已实现** | 独立夹具仓库 HTTP 可运行、订单/支付/回调/流水模型、故障版本与修复对照、TraceId 日志预留 |
+| 事件接入中心 | 13 | **规划，未实现** | 预留：业务异常事件采集、规范化与去重、与工单/TraceId 关联（本期仅输出带 TraceId 的单行日志） |
+| 运行时证据中心 | 14 | **规划，未实现** | 预留：按 TraceId 汇聚运行时日志/指标/链路证据（本期仅日志带 TraceId，不采集、不落库、不注入调查） |
+| Patch 修复闭环 | 15 | **规划，未实现** | 预留：把已批准补丁自动回到业务仓库验证与回归（本期 G3 仅交付 `.patch`，不写目标仓库） |
+| PR / CI / 生产恢复 | 16 | **规划，未实现** | 预留：PR 创建、CI 状态回写与生产恢复确认（本期无 GitHub 写操作、无 PR、无生产变更） |
 
 ## 技术栈
 
@@ -62,8 +80,8 @@ RepoPilot/
 │     ├─ utils/                   ticket.ts / business.ts / impact.ts / patchReview.ts / testQuality.ts / knowledge.ts（枚举标签、推断状态与校验状态文案、diff 统计与审核结论标签、测试质量状态与对比标签、知识状态与匹配类型标签）
 │     └─ api/                     http / repositories / investigations / tickets / businessModules / impactAnalysis / patchReviews / testQuality / knowledge / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md、phase9-patch-review-delivery.md、phase10-test-quality.md、phase11-knowledge.md）
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）、第 8 期（29-32）、第 9 期（33-37）、第 10 期（38-42）与第 11 期（43-48）截图
+├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md、phase9-patch-review-delivery.md、phase10-test-quality.md、phase11-knowledge.md、phase12-payment-example.md）
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）、第 8 期（29-32）、第 9 期（33-37）、第 10 期（38-42）、第 11 期（43-48）与第 12 期（49-54）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -804,6 +822,43 @@ npm run dev
 - 实机结果：管理列表 2 条（#2 `DRAFT`、#1 `PUBLISHED`）；工单 1 相似知识返回 1 条 #1 `FINGERPRINT_AND_KEYWORD`（`fingerprintMatched=true`，命中 `notify`，分 1），未发布的 #2 即使同指纹同关键词也不出现；公开检索 `errorFingerprint` 仅返回 #1；工单 3（`error_fingerprint=NULL`）按关键词匹配返回 #1 `KEYWORD`；工单 5（无指纹且关键词不匹配）返回空列表不硬凑；工单 6（不同仓库 repo=2、同指纹）返回空列表（跨仓库隔离）；工单 1/3 调草稿端点均 `409 KNOWLEDGE_TICKET_NOT_RESOLVED`；重复发布 #1、编辑已发布 #1 均 `409 KNOWLEDGE_STATE_INVALID`；发布 #2 传错锁版本 `409 KNOWLEDGE_CONFLICT`；DB 直查两条知识 14 条 `knowledge_ref`、`RAW_SECRET_HITS_KE=0`/`RAW_SECRET_HITS_REF=0`、工单 1/3 仍 `FIXING`（lock 4/3）。
 - 自动化：`mvn test` 全量 **486/486**（旧 431 零删改 + 新增 55：`KnowledgeServiceTest` 22、`KnowledgeSimilarityTest` 15、`KnowledgeIsolationTest` 6、`KnowledgeControllerTest` 8、`PatchDeliveryKnowledgeHookTest` 4，`BUILD SUCCESS`，XML 汇总 57 个测试类 486/0/0/0）；评审修复后 `package` 通过（13.069s）；前端 `npm run build` 通过（`✓ 1675 modules transformed`，`✓ built in 25.16s`）；截图 `43`–`48` 已生成并逐张核对。
 
+## 支付业务示例（第 12 期）
+
+把独立夹具仓库 `target/scratch/phase6-payment-demo` 从 3 主类 + 4 测试升级为本地可运行的真实支付业务示例，作为后续故障闭环（第 13–16 期）的业务地基。**独立仓库新 commit `fbb2f22`（父 `8fb590d`，23 文件 +2109/-7，未 amend）；RepoPilot 仓库不 git 写、本期不新增表、不改 `application.properties` / `schema.sql` / 后端前端代码。** 验收细节、原始 HTTP/测试输出与逐项核对见 [`docs/evaluation/phase12-payment-example.md`](docs/evaluation/phase12-payment-example.md)。
+
+### 业务模型与故障设计
+
+- **纯 JDK 17 运行**：`com.sun.net.httpserver.HttpServer` + 自实现极简 `Json` + `TraceContext`，无新增运行时依赖；测试仅用既有离线缓存 `junit-jupiter:5.12.2`；固定 `maven-resources-plugin:3.3.1`、`maven-compiler-plugin:3.14.1`（显式 `<source>17</source><target>17</target>`）、`maven-surefire-plugin:3.5.4`、`maven-jar-plugin:3.4.2`。
+- **内存数据表**：`orders`（订单）、`payment_records`（支付记录）、`notify_records`（追加式回调通知记录，允许重复 `notifyId`）、`account_ledger`（带符号的 `CREDIT`/`REFUND` 入账流水，带 `traceId`）。
+- **订单状态机**：`PENDING_PAYMENT → PAID`（回调入账）、`PENDING_PAYMENT → CANCELLED`（取消）、`PAID → REFUNDED`（退款冲正）；非法流转 `409 ORDER_STATE_INVALID`；金额为正整数分（上限 `100_000_000`），回调金额与订单/支付记录不一致返回 `409 AMOUNT_MISMATCH`，非正数返回 `400 INVALID_PARAMETER`。
+- **故障保留在默认主分支**：`PayCallbackService.handle` 故意**不做 `notifyId` 幂等校验**，重复回调均返回 `SUCCESS` 并重复入账；已 `PAID` 订单的回调不因状态机失败（避免掩盖重复入账故障）。修复仅通过明示来源的 manual 补丁 `manual-pay-idempotency-fix`（patch #16 / `target/scratch/p12-fix.patch`）在隔离沙箱与临时对照副本验证，不直接修掉主分支故障。
+- **TraceId 预留**：接受请求头 `X-Trace-Id`（`[A-Za-z0-9._-]{1,64}`），响应头与响应体均回传 `traceId`，单行日志格式 `time LEVEL [traceId=...] event=... key=value`；**仅为第 13/14 期预留，本期不做事件接入、日志采集或运行时证据中心**。
+
+### 运行与接口
+
+```bash
+cd target/scratch/phase6-payment-demo
+MAVEN_OPTS="-Xmx512m" mvn -o -DargLine="-Xmx512m" test       # 故障版本：23 例，21 过 / 1 败 / 1 跳过
+MAVEN_OPTS="-Xmx512m" mvn -o -q compile
+java -cp target/classes com.mall.pay.PayApplication          # 默认 8090；--port 8091 或 PORT=8091 覆盖
+```
+
+HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、`GET /api/orders/{id}`、`POST /api/orders/{id}/pay`、`POST /api/orders/{id}/cancel`、`POST /api/orders/{id}/refund`、`POST /api/pay/notify`、`GET /api/accounts/balance`、`GET /api/accounts/ledger`、`GET /api/orders/{id}/payments`、`GET /api/notifies?orderId=`。
+
+**故障/修复实机对照**（同一下单 `O-1001` 100 分 → 支付 `P-1001` → 同一 `notifyId=N-1001` 回调两次）：
+
+| 版本 | notify1 / notify2 | 账户余额 | CREDIT 流水 | 通知记录 |
+|---|---|---:|---:|---|
+| 故障 8090 | `SUCCESS` / `SUCCESS` | **200** | 2 条 | 2 条 `SUCCESS`（同 `N-1001`） |
+| 修复 8091 | `SUCCESS` / `DUPLICATE_IGNORED` | **100** | 1 条 | `SUCCESS` + `DUPLICATE_IGNORED` |
+
+### 与 RepoPilot 衔接（实机结果）
+
+- 新快照 #13（`snapshots/74f121f3-…`，commit `fbb2f22`，24 文件 90230 字节）+ 索引 job #15 `SUCCESS`（24 文件、21 个解析 Java、0 解析失败、3 跳过、271 符号、1286 调用边、542 RESOLVED / 744 UNRESOLVED、42.15% 解析率、7572ms）。
+- 新建工单 #8 `BUG-20261227-0001`（对账告警，指纹 `fe435806…`，工单 1/3/4/7 未动）→ 唯一一次正式 `glm-4-flash` 调查任务 #53 `CONCLUDED`（9 轮 / 8 工具 / 27423ms，`HIGH` 置信度，根因「`PayCallbackService` 类的 `handle` 方法没有对 `notifyId` 进行幂等校验」，有效证据 `PayCallbackService.java:32-58`，1 条未解析调用边告警）→ G1 确认 `FIXING/lock=3`。
+- 明示来源 manual 补丁 #15 v1 `baseline-manual-pay`（仅 README 基线）→ 沙箱验证 #21 `TEST_FAILED`（exit 14，28064ms；测试质量 `AVAILABLE/FAILED` 23/21/1/0/1，失败 `duplicateNotifyCreditsOnlyOnce`：expected 100 but was 200，覆盖率 `NOT_AVAILABLE`）；manual 补丁 #16 v2 `manual-pay-idempotency-fix` → 沙箱验证 #22 `PASSED`（exit 0，23716ms；测试质量 `AVAILABLE/PASSED` 23/22/0/0/1，基线 #21，新增 0 / 修复 1 / 未变 0，`duplicateNotifyCreditsOnlyOnce` 标 `FIXED_FAILURE`）。
+- 未走 G2/G3 交付与知识沉淀（本期不把演示工单推进到 `RESOLVED`），工单 #8 停在 `FIXING`；截图 `49`–`54` 已生成并逐张核对；RepoPilot 全量 `mvn test` **486/486**（旧 486 零删改）、`package` 通过；前端本期无代码变更，未重新构建。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -1099,6 +1154,11 @@ npm run dev
   - **脱敏为启发式**：沿用 `SecretScanner` 现有正则（`api_key/token/secret/password/ghp_/github_pat_/sk-/AKIA/私钥块`），Base64 二次编码、拆行拼接等非常规形态可能漏检；发布前二次复核只防“库内残留未脱敏值”，不声称能识别所有编码变体。
   - **已发布知识只读、无修订版本**：`PUBLISHED` 不可再编辑、不可回退 `DRAFT`，也不保留编辑历史版本（仅 `ticket_audit` 记录动作与标题摘要）；无删除/归档端点；知识采纳率或参考行为统计未实现。
   - **实机边界**：两笔演示工单 #4/#7 的修复补丁均为明示来源 `manual-*` 复用 Phase 10 已验证 v3 diff（非模型生成）；两次调查均为 `glm-4-flash`（任务 #51/#52，首次即成功、无补跑）；未实机触发 >20 条候选截断、>100 分页、>200 候选召回上限、多实例并发、物理删除工单级联删知识、`DRAFT` 发布后再次尝试编辑的浏览器 UI 点击（API 已验 409）；`SimilarKnowledgePanel` 在工单详情内仅实机验证指纹+关键词命中与无匹配空态，跨仓库隔离通过 API 实测（工单 #6）未单独截图。
+- **支付业务示例（第 12 期）限制 / 未实测**：
+  - **内存态、单进程、无持久化与无外部渠道**：订单/支付/回调/流水均存于 JVM `ConcurrentHashMap`/`CopyOnWriteArrayList`，进程重启即清空；无真实支付网关、数据库、消息队列、并发幂等压测或分布式锁，`processedNotifyIds` 仅在单实例内存生效，仅供故障演示与沙箱验证。
+  - **TraceId 仅日志预留**：请求头/响应头/响应体与日志带 TraceId，但本期不做事件接入（第 13 期）、运行时证据采集与关联（第 14 期），不把运行时日志注入调查提示词或作为证据。
+  - **故障版本启动横幅文案**：固定夹具 commit `fbb2f22` 的 `PayApplication` 启动横幅硬编码「故障版本…」；8091 修复对照仅应用 `p12-fix.patch` 到 `PayCallbackService.java`，未改横幅，故该行文案在 8091 仍显示「故障版本」，实际运行结果以状态页/HTTP 余额与流水为准。
+  - **演示边界**：工单 #8 停在 `FIXING`，未走 G2/G3 交付与知识沉淀；两笔补丁 #15/#16 均为明示来源 `manual-*`，非模型产出；本期仅 1 次正式 `glm-4-flash` 调查（任务 #53）；未做 8090/8091 的前端 UI 截图（截图 49/50 为业务示例自身状态页），未采集覆盖率（沙箱离线无 JaCoCo，`NOT_AVAILABLE`）；未做浏览器端逐按钮点击（共享组件沿用第 9–11 期已验证视图）。
 
 ## 调查评测（第 3 期基线，2026-12-23）
 
@@ -1256,6 +1316,8 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
   - `KnowledgeControllerTest`（8 个）：草稿端点 200/409、相似知识 200/400、管理列表筛选、`/search` 不被 `/{id}` 路由遮蔽、详情 200/404、编辑与发布 200/409（`KNOWLEDGE_CONFLICT`/`KNOWLEDGE_STATE_INVALID`）映射。
   - `PatchDeliveryKnowledgeHookTest`（4 个）：G3 交付插入后调用知识钩子、钩子异常不影响交付结果与审计、旧 11 参构造器不注入时交付行为不变、已 `RESOLVED` 幂等重复交付仍调用钩子自愈且不新增交付行。
 
+2026-12-27 第 12 期（支付业务示例，本期不改 RepoPilot 代码）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`，未跑 `mvn clean`）：**486** 个测试全部通过（`Tests run: 486, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 36.470 s`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 486 用例零修改/零删除）；日志 `target/scratch/mvn-test-phase12.log`。`./mvnw -o -DskipTests package` 通过（`Total time: 6.558 s`，日志 `target/scratch/mvn-package-phase12.log`）。独立夹具仓库故障版本 `mvn -o test`：`Tests run: 23, Failures: 1, Errors: 0, Skipped: 1`（`duplicateNotifyCreditsOnlyOnce` expected 100 but was 200）；修复对照副本 `mvn -o test`：`Tests run: 23, Failures: 0, Errors: 0, Skipped: 1`（`BUILD SUCCESS`，`Total time: 8.205 s`）。前端本期无源码变更，未重新构建。
+
 2026-12-26 第 10 期（测试质量验证中心，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`）：**431** 个测试全部通过（`Tests run: 431, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 39.905 s`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 383 用例零修改断言保持通过，新增 48 个：`SurefireFrameCodecTest` 9、`SurefireReportParserTest` 10、`TestQualityServiceTest` 19、`TestQualityControllerTest` 5，以及 `SandboxCommandBuilderTest` / `PatchValidationServiceTest` 追加用例共 5 个）；日志 `target/scratch/mvn-test-phase10.log`（XML 汇总 `target/surefire-reports/TEST-*.xml` 431 / 0 / 0 / 0）。评审修复后 `./mvnw -o -DskipTests package` 通过（`Total time: 10.191 s`）。前端 `npm run build` 通过（`✓ 1664 modules transformed`、`✓ built in 23.55s`）。
 
 - 第 10 期新增/扩充测试类：
@@ -1279,6 +1341,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 第 9 期：`33-ticket-patch-review-fixing.png`（工单 1 详情「补丁审核与交付」卡片：`FIXING / lockVersion 4`、最新调查任务 49、候选补丁 #7 v2 `READY`（`glm-4-flash`）+ 验证 #13 `DEPENDENCY_UNAVAILABLE`、Diff 摘要与可展开全文、批准/返工/交付按钮禁用、驳回可用、受限原因提示、审核记录 1 条「已驳回」）、`34-ticket-patch-reject-dialog.png`（点击「驳回补丁」后的弹窗：审核人 `taylor` 只读、理由必填、提示驳回保持 `FIXING` 与返工回 `WAITING_REVIEW`）、`35-ticket-patch-rejected.png`（真实点击「确认驳回补丁」后：工单 `FIXING / lockVersion 4`、按钮全部禁用、受限原因变为「当前补丁版本与验证结果已存在审核记录（REJECTED）…」、审核记录 1 条、审计区新增 `PATCH_REJECTED FIXING → FIXING`）、`36-ticket-patch-v2-after-reject.png`（驳回后经现有 API 生成新补丁 v2 的候选（#7/v2，验证 #13 `DEPENDENCY_UNAVAILABLE`）、v1 驳回记录保留、未验证时批准/驳回均不可用）、`37-ticket-patch-review-backend-unreachable.png`（停止后端后点击卡片「刷新」：错误 Alert `加载补丁审核与交付失败：SERVER_UNAVAILABLE - 无法连接后端服务…` + 重试按钮，0 个表格）
 - 第 10 期：`38-test-quality-new-failure.png`（调查任务 #50 切到 v2 `manual-test-construct`：沙箱验证 #15 `TEST_FAILED` 退出码 14、报告可用 + `测试未通过（FAILED）`、总 4 通过 1 失败 2 跳过 1、覆盖率 `NOT_AVAILABLE`、基线 #14 新增失败 1 / 持续失败 1 / 修复失败 0，用例表含 `新增失败`/`持续失败`/`跳过`/`通过` tag 与失败摘要）、`39-test-quality-fixed-baseline.png`（v3 `manual-fixture-construct`：沙箱验证 #16 `PASSED` 退出码 0、测试通过（PASSED）、3 通过 0 失败 1 跳过，基线 #15 修复失败 2，两条原失败用例均标绿色「修复失败」）、`40-ticket-patch-review-test-quality.png`（新工单 3 详情「补丁审核与交付」卡片：最新候选为真实 `glm-4-flash` 补丁 #12 v5 `READY` + 验证 #18 `COMPILE_FAILED`，内嵌测试质量显示 `NOT_AVAILABLE`/`无法判定`、计数全 `-`、覆盖率 `NOT_AVAILABLE`、原因 Alert、0 张用例表，下方 G2 批准/返工禁用与「无豁免」受限原因）、`41-test-quality-not-available.png`（调查页切到 v4 `manual-compile-construct` 验证 #17 `COMPILE_FAILED`：面板 `NOT_AVAILABLE` + `无法判定（NOT_AVAILABLE）`、计数全 `-`、原因 `NOT_EXECUTED`、基线对比显示 `-`，不渲染用例表）、`42-test-quality-baseline-invalid.png`（在 #16 面板输入跨快照基线 `12` 点击「应用基线对比」：内联错误 Alert `基线对比失败：TEST_QUALITY_BASELINE_INVALID - 基线验证与当前验证不属于同一快照…`，上方基线仍为 #15、`修复失败` 仍为 2，验证失败请求不污染数据）
 - 第 11 期：`43-knowledge-list.png`（知识库管理列表：2 行 `DRAFT` #2 与 `PUBLISHED` #1、状态/仓库/关键词筛选、来源工单链接、脱敏标记与「管理列表可含草稿、相似推荐只展示已发布」声明）、`44-knowledge-draft-edit-redaction.png`（草稿 #2 编辑页：`草稿（DRAFT）`、脱敏告警 Alert、7 条 `knowledge_ref` 来源表、可编辑标题与三段摘要、本地操作者输入、保存草稿/发布知识按钮）、`45-knowledge-published-detail.png`（已发布 #1 只读详情：`已发布（PUBLISHED）`、来源与 7 条引用、只读提示与禁用字段、无发布按钮）、`46-ticket-similar-knowledge.png`（工单 1 详情「相似历史知识（仅供参考，不作为本次调查证据）」卡片：查询指纹 `37d4360c…`、关键词 8、命中知识 #1、`指纹精确匹配 + 关键词` tag、命中 `notify`、关键词分 1、摘要与来源工单链接）、`47-knowledge-negative-no-match.png`（工单 5 详情：查询指纹 `未生成（NULL）`、关键词 5、无匹配已发布知识时显示空态原因「不硬凑无关条目」，无列表项/表格）、`48-knowledge-backend-unreachable.png`（停止后端后知识库页面：红色错误 Alert `加载知识列表失败：SERVER_UNAVAILABLE - 无法连接后端服务，请确认后端已启动（http://localhost:8083）` + 重试按钮，0 个表格与 0 个空态占位）
+- 第 12 期：`49-payment-fault-duplicate-credit.png`（8090 故障版状态页：订单 `O-1001` 100 分、余额 **200**、流水 2 条 `CREDIT` 与通知 2 条 `SUCCESS` 同 `N-1001`）、`50-payment-fixed-idempotent.png`（8091 修复对照状态页：余额 **100**、流水 1 条 `CREDIT`、通知 2 条 `SUCCESS` + `DUPLICATE_IGNORED`）、`51-snapshot-13-indexed.png`（快照 #13 代码索引：job #15 `SUCCESS`、24 文件、21 解析 Java、271 符号、1286 调用边、42.15% 解析率）、`52-ticket-8-investigation.png`（工单 #8 调查任务 #53 `CONCLUDED`：`glm-4-flash`、HIGH 置信度、根因「`PayCallbackService.handle` 没有对 `notifyId` 进行幂等校验」、有效证据 `PayCallbackService.java:32-58` 与 1 条未解析调用边告警）、`53-ticket-8-fault-baseline-test-quality.png`（验证 #21 `TEST_FAILED` 测试质量 `FAILED`：23 总 / 21 过 / 1 败 / 1 跳过、`duplicateNotifyCreditsOnlyOnce` expected 100 but was 200、覆盖率 `NOT_AVAILABLE`）、`54-ticket-8-fix-verified-test-quality.png`（验证 #22 测试质量 `PASSED`：23 总 / 22 过 / 0 败 / 1 跳过、基线 #21 新增 0 / 修复 1 / 未变 0、`duplicateNotifyCreditsOnlyOnce` 标「修复失败」）
 
 ## 协作文档
 
