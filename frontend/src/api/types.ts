@@ -965,3 +965,73 @@ export interface KnowledgePublishPayload {
   operator: string
   lockVersion: number
 }
+
+export interface IngestEventResultView {
+  id: number
+  eventId: string
+  status: string
+  duplicated: boolean
+  ticketId: number | null
+  ticketNo: string | null
+  primaryEventId: number | null
+  mergeCount: number
+  errorFingerprint: string | null
+  decisionReason: string | null
+  redactionApplied: boolean
+}
+
+export interface EventSummaryView {
+  id: number
+  eventId: string
+  serviceName: string
+  severity: string
+  eventType: string
+  errorType: string | null
+  errorFingerprint: string | null
+  traceId: string | null
+  status: string
+  decisionReason: string | null
+  mergeCount: number
+  primaryEventId: number | null
+  ticketId: number | null
+  redactionApplied: boolean
+  createdAt: string
+}
+
+export interface EventDetailView extends EventSummaryView {
+  anomalyCode: string | null
+  fingerprintSource: string | null
+  payloadHash: string
+  mergeKey: string | null
+  environment: string | null
+  occurredAt: string | null
+  title: string
+  description: string
+  stackLog: string | null
+  businessContextJson: string | null
+  retryCount: number
+  lastErrorCode: string | null
+  lastErrorMessage: string | null
+  updatedAt: string
+}
+
+export interface EventServiceMappingView {
+  id: number
+  serviceName: string
+  repositoryId: number
+  repositoryFullName: string | null
+  snapshotId: number | null
+  snapshotCommitSha: string | null
+  enabled: boolean
+  createdBy: string
+  updatedBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EventServiceMappingPayload {
+  serviceName: string
+  repositoryId: number
+  snapshotId?: number | null
+  operator: string
+}

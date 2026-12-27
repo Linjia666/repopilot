@@ -589,3 +589,60 @@ CREATE TABLE IF NOT EXISTS knowledge_ref (
     CONSTRAINT fk_knowledge_ref_entry FOREIGN KEY (knowledge_id)
         REFERENCES knowledge_entry (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS event_service_mapping (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    service_name VARCHAR(100) NOT NULL,
+    repository_id BIGINT NOT NULL,
+    snapshot_id BIGINT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    created_by VARCHAR(64) NOT NULL,
+    updated_by VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_event_service_name (service_name),
+    KEY idx_event_service_repo (repository_id),
+    CONSTRAINT fk_event_service_repository FOREIGN KEY (repository_id)
+        REFERENCES repository (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_event_service_snapshot FOREIGN KEY (snapshot_id)
+        REFERENCES repository_snapshot (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS event_ingest (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id VARCHAR(128) NOT NULL,
+    payload_hash CHAR(64) NOT NULL,
+    service_name VARCHAR(100) NOT NULL,
+    severity VARCHAR(16) NOT NULL,
+    event_type VARCHAR(32) NOT NULL,
+    error_type VARCHAR(100) NULL,
+    anomaly_code VARCHAR(100) NULL,
+    error_fingerprint CHAR(64) NULL,
+    fingerprint_source VARCHAR(16) NOT NULL DEFAULT 'STACK',
+    merge_key CHAR(64) NULL,
+    trace_id VARCHAR(128) NULL,
+    environment VARCHAR(64) NULL,
+    occurred_at DATETIME NULL,
+    title VARCHAR(200) NOT NULL,
+    description MEDIUMTEXT NOT NULL,
+    stack_log MEDIUMTEXT NULL,
+    business_context_json MEDIUMTEXT NULL,
+    redaction_applied TINYINT(1) NOT NULL DEFAULT 0,
+    status VARCHAR(24) NOT NULL,
+    decision_reason VARCHAR(500) NULL,
+    primary_event_id BIGINT NULL,
+    ticket_id BIGINT NULL,
+    merge_count INT NOT NULL DEFAULT 1,
+    retry_count INT NOT NULL DEFAULT 0,
+    last_error_code VARCHAR(48) NULL,
+    last_error_message VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_event_ingest_event_id (event_id),
+    KEY idx_event_ingest_merge (merge_key, created_at),
+    KEY idx_event_ingest_service_created (service_name, created_at),
+    KEY idx_event_ingest_fingerprint (error_fingerprint),
+    KEY idx_event_ingest_status_retry (status, retry_count, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

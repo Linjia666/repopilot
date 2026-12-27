@@ -10,6 +10,8 @@ import BusinessModuleList from '../views/BusinessModuleList.vue'
 import BusinessModuleDetail from '../views/BusinessModuleDetail.vue'
 import KnowledgeList from '../views/KnowledgeList.vue'
 import KnowledgeDetail from '../views/KnowledgeDetail.vue'
+import EventList from '../views/EventList.vue'
+import EventDetail from '../views/EventDetail.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -24,7 +26,9 @@ const router = createRouter({
     { path: '/repositories/:id/modules', name: 'business-module-list', component: BusinessModuleList },
     { path: '/modules/:id', name: 'business-module-detail', component: BusinessModuleDetail },
     { path: '/knowledge', name: 'knowledge-list', component: KnowledgeList },
-    { path: '/knowledge/:id', name: 'knowledge-detail', component: KnowledgeDetail }
+    { path: '/knowledge/:id', name: 'knowledge-detail', component: KnowledgeDetail },
+    { path: '/events', name: 'event-list', component: EventList },
+    { path: '/events/:id', name: 'event-detail', component: EventDetail }
   ]
 })
 

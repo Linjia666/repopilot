@@ -4,7 +4,7 @@ AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」�
 
 ## 目标架构（规划蓝图，不代表当前已全部实现）
 
-> **目标架构，不代表当前已全部实现。** 下表区分「已实现（第 0–12 期）」与「后续规划（第 13–16 期）」，规划模块本期均未实现、无表、无 API、无前端入口。
+> **目标架构，不代表当前已全部实现。** 下表区分「已实现（第 0–13 期）」与「后续规划（第 14–16 期）」，规划模块本期均未实现、无表、无 API、无前端入口。
 
 **闭环愿景**：业务系统异常 → 事件接入 → 运行时证据 → Agent 调查 → 代码修复 → 人工审核 → 交付与生产恢复 → 知识沉淀。
 
@@ -15,7 +15,7 @@ AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」�
 | Patch 生成 / 沙箱验证 / 测试质量 | 4–5、10 | **已实现** | 确定性校验 unified diff、一次性 Docker 离线沙箱、Surefire 用例级结果与基线差集 |
 | 业务上下文 / 影响分析 / G2G3 / 知识沉淀 | 7–9、11 | **已实现** | 业务模块与代码关联、静态事实 + 独立 LLM 推断、人工审核与补丁交付、脱敏知识沉淀与隔离 |
 | 真实可运行的支付业务示例 | **12（本期）** | **已实现** | 独立夹具仓库 HTTP 可运行、订单/支付/回调/流水模型、故障版本与修复对照、TraceId 日志预留 |
-| 事件接入中心 | 13 | **规划，未实现** | 预留：业务异常事件采集、规范化与去重、与工单/TraceId 关联（本期仅输出带 TraceId 的单行日志） |
+| 事件接入中心 | **13（本期）** | **已实现** | 进程注入共享密钥鉴权、脱敏落库、event_id 幂等、5 分钟指纹风暴合并、确定性零 LLM 自动建单、DB 有界重试与前端事件页 |
 | 运行时证据中心 | 14 | **规划，未实现** | 预留：按 TraceId 汇聚运行时日志/指标/链路证据（本期仅日志带 TraceId，不采集、不落库、不注入调查） |
 | Patch 修复闭环 | 15 | **规划，未实现** | 预留：把已批准补丁自动回到业务仓库验证与回归（本期 G3 仅交付 `.patch`，不写目标仓库） |
 | PR / CI / 生产恢复 | 16 | **规划，未实现** | 预留：PR 创建、CI 状态回写与生产恢复确认（本期无 GitHub 写操作、无 PR、无生产变更） |
@@ -510,7 +510,7 @@ npm run dev
 - 新增表（全部 `CREATE TABLE IF NOT EXISTS` 追加，**未 ALTER 任何既有表**）：`bug_ticket`、`ticket_investigation`、`ticket_audit`、`ticket_comment`。
 - `bug_ticket`：`ticket_no` 唯一（`BUG-yyyyMMdd-NNNN`）、标题/描述/优先级 `P0-P3`/类型、7 个状态枚举（本期仅写入 `OPEN / INVESTIGATING / WAITING_REVIEW / FIXING / REJECTED`）、`repository_id`（`ON DELETE RESTRICT`）、`snapshot_id`（`ON DELETE SET NULL`，同时保存 `commit_sha/branch` 副本）、`trace_id`、`environment`、`error_fingerprint`、`stack_log`（脱敏）、`reporter/assignee`、`lock_version`、`deleted_at` 逻辑删除及后续阶段预留字段。
 - `ticket_investigation`：工单与既有 `investigation_task` 的关联（`INITIAL / REINVESTIGATION`），不修改 `investigation_task`；一个工单可多次调查，最新一条为当前调查。
-- `ticket_audit`：追加写审计，`Mapper` 只暴露 `INSERT/SELECT`，无更新/删除入口；状态迁移、调查关联、调查结论对账、根因确认、驳回、评论、逻辑删除均记录 `action / from_state / to_state / actor_type(HUMAN|SYSTEM|AGENT) / actor / detail_json`。
+- `ticket_audit`：追加写审计，`Mapper` 只暴露 `INSERT/SELECT`，无更新/删除入口；状态迁移、调查关联、调查结论对账、根因确认、驳回、评论、逻辑删除均记录 `action / from_state / to_state / actor_type(HUMAN|SYSTEM|AGENT|EVENT_INGEST)（`EVENT_INGEST` 为第 13 期事件自动建单标识） / actor / detail_json`。
 - `ticket_comment`：人工评论与审核备注（`COMMENT / ROOT_CAUSE_CONFIRM / REJECT_NOTE`），入库前同样清洗与脱敏。
 - `TicketStateMachine` 是纯函数类，唯一允许的迁移：`OPEN→INVESTIGATING`、`INVESTIGATING→INVESTIGATING`（仅当最新关联任务为 `FAILED/BUDGET_EXCEEDED` 时允许重试）、`INVESTIGATING→WAITING_REVIEW`（仅对账任务，最新任务 `CONCLUDED`）、`WAITING_REVIEW→FIXING`（人工 `confirm-root-cause`，守卫：最新任务 `CONCLUDED`）、`WAITING_REVIEW→INVESTIGATING`（人工退回重新调查）、`OPEN/INVESTIGATING/WAITING_REVIEW→REJECTED`；第 9 期新增：`FIXING→VERIFYING`（G2 批准 `PATCH_APPROVED`）、`FIXING→FIXING`（G2 驳回 `PATCH_REJECTED`，`lock_version++`）、`FIXING→WAITING_REVIEW`（G2 返工 `PATCH_REWORK_REQUESTED`，须重过 G1）、`VERIFYING→RESOLVED`（G3 交付 `PATCH_DELIVERED`，终态）。其余组合一律 `409 INVALID_STATE_TRANSITION`，不落库、不写审计。
 - 所有迁移使用 `UPDATE bug_ticket SET status=?, lock_version=lock_version+1 ... WHERE id=? AND status=? AND lock_version=? AND deleted_at IS NULL`；影响行数不为 1 时重读区分 `409 INVALID_STATE_TRANSITION` 与 `409 TICKET_CONFLICT`；迁移与审计写入在同一 `TransactionTemplate` 事务内，审计失败则整体回滚。
@@ -789,7 +789,7 @@ npm run dev
 
 ## 知识沉淀（第 11 期）
 
-把已解决（`RESOLVED`）工单的根因、修复摘要与验证结论沉淀为可检索知识，**仅作人工参考，绝不替代当前调查证据**；知识不会注入调查提示词、不作为调查证据、不进入只读工具箱，本期知识功能零 LLM 调用。验收细节与实机原始结果见 [`docs/evaluation/phase11-knowledge.md`](docs/evaluation/phase11-knowledge.md)。
+把已解决（`RESOLVED`）工单的根因、修复摘要与验证结论沉淀为可检索知识，**仅作人工参考，绝不替代当前调查证据**；知识不会注入调查提示词、不作为调查证据、不进入只读工具箱，本期知识功能零 LLM 调用。验收细节与实机原始结果见 [`docs/evaluation/phase11-knowledge.md`、`docs/evaluation/phase13-event-ingestion.md`](docs/evaluation/phase11-knowledge.md)。
 
 ### 状态流转与 G3 交付钩子
 
@@ -824,7 +824,7 @@ npm run dev
 
 ## 支付业务示例（第 12 期）
 
-把独立夹具仓库 `target/scratch/phase6-payment-demo` 从 3 主类 + 4 测试升级为本地可运行的真实支付业务示例，作为后续故障闭环（第 13–16 期）的业务地基。**独立仓库新 commit `fbb2f22`（父 `8fb590d`，23 文件 +2109/-7，未 amend）；RepoPilot 仓库不 git 写、本期不新增表、不改 `application.properties` / `schema.sql` / 后端前端代码。** 验收细节、原始 HTTP/测试输出与逐项核对见 [`docs/evaluation/phase12-payment-example.md`](docs/evaluation/phase12-payment-example.md)。
+把独立夹具仓库 `target/scratch/phase6-payment-demo` 从 3 主类 + 4 测试升级为本地可运行的真实支付业务示例，作为后续故障闭环（第 13–16 期）的业务地基。**独立仓库新 commit `fbb2f22`（父 `8fb590d`，23 文件 +2109/-7，未 amend）；RepoPilot 仓库不 git 写、本期不新增表、不改 `application.properties` / `schema.sql` / 后端前端代码。** 验收细节、原始 HTTP/测试输出与逐项核对见 [`docs/evaluation/phase12-payment-example.md`、`docs/evaluation/phase13-event-ingestion.md`](docs/evaluation/phase12-payment-example.md)。
 
 ### 业务模型与故障设计
 
@@ -858,6 +858,30 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 - 新建工单 #8 `BUG-20261227-0001`（对账告警，指纹 `fe435806…`，工单 1/3/4/7 未动）→ 唯一一次正式 `glm-4-flash` 调查任务 #53 `CONCLUDED`（9 轮 / 8 工具 / 27423ms，`HIGH` 置信度，根因「`PayCallbackService` 类的 `handle` 方法没有对 `notifyId` 进行幂等校验」，有效证据 `PayCallbackService.java:32-58`，1 条未解析调用边告警）→ G1 确认 `FIXING/lock=3`。
 - 明示来源 manual 补丁 #15 v1 `baseline-manual-pay`（仅 README 基线）→ 沙箱验证 #21 `TEST_FAILED`（exit 14，28064ms；测试质量 `AVAILABLE/FAILED` 23/21/1/0/1，失败 `duplicateNotifyCreditsOnlyOnce`：expected 100 but was 200，覆盖率 `NOT_AVAILABLE`）；manual 补丁 #16 v2 `manual-pay-idempotency-fix` → 沙箱验证 #22 `PASSED`（exit 0，23716ms；测试质量 `AVAILABLE/PASSED` 23/22/0/0/1，基线 #21，新增 0 / 修复 1 / 未变 0，`duplicateNotifyCreditsOnlyOnce` 标 `FIXED_FAILURE`）。
 - 未走 G2/G3 交付与知识沉淀（本期不把演示工单推进到 `RESOLVED`），工单 #8 停在 `FIXING`；截图 `49`–`54` 已生成并逐张核对；RepoPilot 全量 `mvn test` **486/486**（旧 486 零删改）、`package` 通过；前端本期无代码变更，未重新构建。
+
+## 事件接入中心（第 13 期）
+
+业务服务异常事件自动触发工单，不再靠人工建单。**事件判定零 LLM**（确定性代码规则），自动工单为 `OPEN`，调查仍由人/API 显式发起；G1/G2/G3 规则不变。本期只做事件接入，不提前实现第 14 期运行时证据中心、第 15 期 Patch 修复闭环或第 16 期 PR/CI/生产恢复。验收细节与原始证据见 [`docs/evaluation/phase13-event-ingestion.md`](docs/evaluation/phase13-event-ingestion.md)。
+
+### 表与鉴权（仅新增 2 表，不 ALTER 旧表）
+
+- `event_service_mapping`（`CREATE TABLE IF NOT EXISTS`）：`service_name` 唯一、`repository_id`（FK `RESTRICT`）、`snapshot_id`（FK `SET NULL`）、`enabled`、`created_by/updated_by`、时间戳；服务名→仓库/基准快照由人工通过 API 显式登记，未映射或禁用的服务只记录事件不建单。
+- `event_ingest`（`CREATE TABLE IF NOT EXISTS`）：`event_id` 唯一、`payload_hash`、`service_name`、`severity`、`event_type`、`error_type`、`anomaly_code`、`error_fingerprint`、`fingerprint_source`（`STACK` / `ANOMALY`）、`merge_key`、`trace_id`、`environment`、`occurred_at`、`title/description/stack_log/business_context_json`（全部脱敏）、`redaction_applied`、`status`（`RECEIVED / TICKET_CREATED / MERGED / NO_TICKET_NOISE / NO_TICKET_UNMAPPED / FAILED`）、`decision_reason`、`primary_event_id`、`ticket_id`（普通 BIGINT 无外键，避免级联删除事件审计）、`merge_count`、`retry_count`、`last_error_code/message`；索引 `(merge_key, created_at)`、`(service_name, created_at)`、`(status, retry_count, id)`。
+- **鉴权**：`POST /api/events` 必须携带 `X-Ingest-Token`，与进程环境变量 `REPOPILOT_INGEST_TOKEN` 用常量时间比较；未配置该环境变量时返回 **503 `INGEST_NOT_CONFIGURED`**（fail-closed），错误令牌返回 **401 `EVENT_AUTH_FAILED`**。密钥仅注入进程，不改 `application.properties`、不落库、不落文件、不打印日志。管理/查询接口沿用本机单实例无用户体系口径。
+
+### 去重、合并、建单与不丢事件
+
+- **幂等**：`payload_hash` = 规范化语义字段（不含 `eventId/occurredAt` 与服务端字段）的 SHA-256；同 `event_id` 同哈希返回 `200 duplicated=true`，同 `event_id` 异哈希返回 `409 EVENT_PAYLOAD_CONFLICT`；并发唯一键竞争回读同一结果。
+- **防风暴**：`merge_key = sha256(serviceName|error_fingerprint)`；5 分钟窗口内命中同 `serviceName + error_fingerprint` 的**最早 `TICKET_CREATED` 主事件**时，主事件 `merge_count++`，新事件记 `MERGED` 指向同一 `primary_event_id` 与 `ticket_id`，不重复建单。指纹有堆栈时复用 `TicketTextProcessor.fingerprint`（异常类 + 前 3 帧，去行号），无堆栈业务异常用 `sha256(serviceName|errorType)` 类级指纹（排除 `notifyId` 等易变业务 ID，不伪造 Java 栈帧）。
+- **建单规则**（`EventTicketRules` 纯确定性）：`WARN/INFO`、固定噪音 `errorType`（`EXPECTED_BUSINESS_REJECTION / HEALTH_CHECK / CLIENT_DISCONNECT`）、`HEALTH/NOISE` 事件类型 → `NO_TICKET_NOISE`；服务未映射/禁用 → `NO_TICKET_UNMAPPED`；其余 `ERROR/FATAL + EXCEPTION/ANOMALY` → `TICKET_CREATED`（`FATAL→P0`、`ERROR→P1`，`ANOMALY→DATA`），`TicketService.createTicketFromEvent` 以 `actor_type=EVENT_INGEST`、`reporter=event-ingest` 创建 `OPEN` 工单并继承事件指纹。
+- **脱敏**：`TicketTextProcessor` 清洗控制字符/ANSI + `SecretScanner` 掩码，且 `businessContext` 递归规范化（嵌套 Map/List 敏感键掩码）后再序列化入库；`redaction_applied` 标记命中情况。
+- **不丢事件（HTTP + MySQL，无 MQ）**：事件行先事务落库再返回 200；下游建单失败保留 `FAILED` + 脱敏错误码 + `retry_count`，由 `@Scheduled` 有界重试（上限 3 次）+ `POST /api/events/{id}/retry` 手动重试；启动 `@PostConstruct` 把残留 `RECEIVED` 转 `FAILED` 待重试。取舍：不引入 MQ/新依赖，单实例进程内重试 + 幂等键保证重试不重复建单，非分布式队列，突发吞吐受 DB 与单进程约束。
+
+### 接口与支付示例衔接
+
+`POST /api/events`（鉴权上报）、`GET /api/events`（状态/服务/级别/工单/关键词分页）、`GET /api/events/{id}`、`POST /api/events/{id}/retry`、`GET/POST/PUT /api/events/service-mappings`。前端 `事件接入` 导航新增事件列表/详情（合并计数、指纹、TraceId、脱敏上下文与关联工单跳转），后端不可达显 `SERVER_UNAVAILABLE` 错误 Alert 不摆空列表。
+
+独立夹具仓库 `target/scratch/phase6-payment-demo` 在 `fbb2f22` 之上新增 1 个 commit `85eab4e`（不 amend）：纯 JDK `EventReporter` 默认关闭，仅当 `REPOPILOT_INGEST_ENABLED=true` 时读进程环境变量 `REPOPILOT_INGEST_URL / REPOPILOT_INGEST_TOKEN` 上报；`PayCallbackService.handle` 入账后检测重复 `CREDIT`/`SUCCESS` 上报 `DUPLICATE_CREDIT`；`GET /api/reconciliation` 对比去重通知金额与入账总额，不一致上报 `RECONCILIATION_MISMATCH`；500 异常上报真实堆栈，4xx 校验不建单。上报超时（2s/3s）只记 WARN 不阻断业务。夹具测试 28 例（26 过 / 1 败 / 1 跳过，既有故障断言保留）。
 
 ## 数据库表（`repopilot`）
 
@@ -893,8 +917,10 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 - `test_case_result`（第 10 期）：`summary_id`（外键 `REFERENCES test_quality_summary(id) ON DELETE CASCADE`）、`patch_validation_id`（普通 BIGINT 列，不建第二条外键避免双级联路径）、`suite_name/classname/test_name`（500）、`case_key_hash CHAR(64)`（`SHA-256(classname+'\0'+testName)`）、`status`（16，`PASSED/FAILED/ERROR/SKIPPED`）、`duration_ms`、`failure_message`（1000）、`failure_detail`（4000）、`compare_tag`（24，`NONE / NEW_FAILURE / FIXED_FAILURE / UNCHANGED_FAILURE`）、`created_at`；索引 `(patch_validation_id)`、`(summary_id)`
 - `knowledge_entry`（第 11 期）：`source_ticket_id`（`NOT NULL`、唯一键 `uk_knowledge_source_ticket`、外键 `REFERENCES bug_ticket(id) ON DELETE CASCADE`，一工单至多一条知识）、`source_task_id`（普通 BIGINT 无外键）、`repository_id`（外键 `REFERENCES repository(id) ON DELETE CASCADE`）、`error_fingerprint CHAR(64) NULL`（复制来源工单指纹，入库统一小写）、`title`（200）、`root_cause/fix_summary/verification_summary`（TEXT，脱敏有界）、`status`（16，仅 `DRAFT / PUBLISHED`）、`redaction_applied`（TINYINT(1)，是否曾命中脱敏）、`edited_by`（64，本地标识）、`published_by`（64，本地标识）、`published_at`、`lock_version`（默认 0）、`created_at/updated_at`；索引 `(repository_id, status, error_fingerprint)`、`(status, updated_at)`
 - `knowledge_ref`（第 11 期）：`knowledge_id`（外键 `REFERENCES knowledge_entry(id) ON DELETE CASCADE`）、`ref_type`（32，`INVESTIGATION_TASK / PATCH_SUGGESTION / PATCH_VALIDATION / PATCH_REVIEW / PATCH_DELIVERY / TEST_QUALITY_SUMMARY / G1_COMMENT`）、`ref_id`（普通 BIGINT 无外键）、`ref_label`（500，脱敏快照说明）、`sort_order`、`created_at`；唯一 `(knowledge_id, ref_type, ref_id)`；索引 `(ref_type, ref_id)`
+- `event_service_mapping`（第 13 期）：`service_name` 唯一、`repository_id`（FK `RESTRICT`）、`snapshot_id`（FK `SET NULL`）、`enabled`、`created_by/updated_by`、时间戳
+- `event_ingest`（第 13 期）：`event_id` 唯一、`payload_hash`、`service_name`、`severity`、`event_type`、`error_type`、`anomaly_code`、`error_fingerprint`、`fingerprint_source`、`merge_key`、`trace_id`、`environment`、`occurred_at`、`title/description/stack_log/business_context_json`、`redaction_applied`、`status`、`decision_reason`、`primary_event_id`、`ticket_id`（普通 BIGINT 无外键）、`merge_count`、`retry_count`、`last_error_code/message`；索引 `(merge_key, created_at)`、`(service_name, created_at)`、`(status, retry_count, id)`
 
-除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；`test_quality_summary.patch_validation_id` 与 `test_case_result.summary_id` 均为 `ON DELETE CASCADE`（`test_case_result.patch_validation_id` 无外键，仅作查询冗余列）；`knowledge_entry.source_ticket_id`/`repository_id` 与 `knowledge_ref.knowledge_id` 均为 `ON DELETE CASCADE`，`knowledge_entry.source_task_id` 与 `knowledge_ref.ref_id` 为普通列不建外键（旧表数据清理不会级联误删已发布知识）；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
+除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；`test_quality_summary.patch_validation_id` 与 `test_case_result.summary_id` 均为 `ON DELETE CASCADE`（`test_case_result.patch_validation_id` 无外键，仅作查询冗余列）；`knowledge_entry.source_ticket_id`/`repository_id` 与 `knowledge_ref.knowledge_id` 均为 `ON DELETE CASCADE`，`knowledge_entry.source_task_id` 与 `knowledge_ref.ref_id` 为普通列不建外键（旧表数据清理不会级联误删已发布知识）；`event_service_mapping.repository_id` 为 `ON DELETE RESTRICT`、`event_service_mapping.snapshot_id` 为 `ON DELETE SET NULL`，`event_ingest.ticket_id` 与 `primary_event_id` 为普通列不建外键（保留接入审计）；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
 
 ## API 契约
 
@@ -923,6 +949,10 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 | `GET /api/investigations?snapshotId=` | 任务列表（按 `snapshotId` 可选过滤，最多 50 条，`InvestigationSummaryView`）；快照不存在 `404 NOT_FOUND` |
 | `GET /api/investigations/{id}` | 任务详情；`CONCLUDED` 时 `report` 为校验后的结构化报告，其余状态为 `null`；不存在 `404 NOT_FOUND` |
 | `GET /api/investigations/{id}/steps?afterSeq=0` | 返回 `seq > afterSeq` 的步骤（`InvestigationStepView[]`，含 `evidenceRefs`、`durationMs`、`createdAt`）；`afterSeq<0` 为 `INVALID_PARAMETER`，任务不存在 `NOT_FOUND` |
+| `POST /api/events`（需 `X-Ingest-Token`） | 事件上报：未配置 token `503 INGEST_NOT_CONFIGURED`、错误 token `401 EVENT_AUTH_FAILED`；新事件 `201`、同 id 同 payload `200 duplicated=true`、同 id 异 payload `409 EVENT_PAYLOAD_CONFLICT`、参数非法 `400 INVALID_PARAMETER` |
+| `GET /api/events` | 事件分页（状态/服务/级别/工单/关键词），返回 `PageView<EventSummaryView>` |
+| `GET /api/events/{id}` / `POST /api/events/{id}/retry` | 事件详情 / 仅 `FAILED` 且未超重试上限可手动重试，否则 `409 EVENT_NOT_RETRYABLE` |
+| `GET/POST /api/events/service-mappings`、`PUT /api/events/service-mappings/{id}` | 服务名→仓库/快照映射查询与人工登记/更新（含 `enabled` 开关），操作者本地标识 |
 | `POST /api/investigations/{id}/patch` | 为 `CONCLUDED` 任务生成修复建议，`202 PatchSuggestionView`（异步，轮询 `GET .../patch`）；已有 `PENDING/GENERATING` 记录直接返回；非 `CONCLUDED` → `409 PATCH_NOT_ALLOWED`；无可用证据 Java 文件 → `400 PATCH_NO_ELIGIBLE_FILES`（不建记录）；无 key 直接记 `FAILED / LLM_NOT_CONFIGURED` |
 | `GET /api/investigations/{id}/patch?version=` | 查询最新或指定版本 `PatchSuggestionView`（`diff` 仅 `READY` 返回）；`version<1` → `400 INVALID_PARAMETER`；无记录/版本不存在 → `404 PATCH_NOT_FOUND` |
 | `GET /api/investigations/{id}/patches` | 历史版本列表（`PatchSuggestionSummaryView[]`，version 倒序，不含 diff） |
@@ -1070,7 +1100,7 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 - **代理端到端克隆未完整实测**：见阶段 1 交付说明——直连网络下 JGit 克隆 `github.com` 失败，启用代理后 GitHub API 匿名配额耗尽（共享出口 IP 403），仅以 JGit 探针验证了代理克隆可用；未完成“创建仓库→克隆→建索引”全链路经代理的对比测试。
 - 配额与空间检查基于 GitHub API 返回的仓库 `size` 估算，并非精确值；磁盘空间不足分支未做真实耗尽测试。
 - `JavaCodeAnalyzer` 会把已读取的 Java 源码写入系统临时目录供 `JavaParserTypeSolver` 读取，分析结束后删除；磁盘异常时可能残留临时目录（尽力清理），但不影响工作区与数据库。
-- 无用户体系/鉴权，仅面向本机单实例使用；前端为开发服务器模式，未做生产构建部署。前端 `npm run build` 会提示 Element Plus 全量引入导致 chunk 超过 500kB，不影响功能。经 Vite 代理访问且后端未启动时，前端显示 `SERVER_UNAVAILABLE - 无法连接后端服务…`（直连 fetch 失败时为 `NETWORK_ERROR`）。
+- 无用户体系/鉴权，仅面向本机单实例使用（第 13 期仅 `POST /api/events` 增加进程注入共享密钥 `X-Ingest-Token` 的 fail-closed 鉴权，其余管理/查询接口仍为本机无鉴权）；前端为开发服务器模式，未做生产构建部署。前端 `npm run build` 会提示 Element Plus 全量引入导致 chunk 超过 500kB，不影响功能。经 Vite 代理访问且后端未启动时，前端显示 `SERVER_UNAVAILABLE - 无法连接后端服务…`（直连 fetch 失败时为 `NETWORK_ERROR`）。
 - **模型与预算实测记录**（快照 #6 同一已知问题“为什么私有仓库和不存在的仓库都返回 NOT_FOUND”，`max-duration-seconds=120`，同一代码与提示词）：
 
 | 模型 + `max-steps` | 收敛 | 语义答对 | 结果说明 |
@@ -1318,6 +1348,8 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 
 2026-12-27 第 12 期（支付业务示例，本期不改 RepoPilot 代码）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`，未跑 `mvn clean`）：**486** 个测试全部通过（`Tests run: 486, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 36.470 s`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 486 用例零修改/零删除）；日志 `target/scratch/mvn-test-phase12.log`。`./mvnw -o -DskipTests package` 通过（`Total time: 6.558 s`，日志 `target/scratch/mvn-package-phase12.log`）。独立夹具仓库故障版本 `mvn -o test`：`Tests run: 23, Failures: 1, Errors: 0, Skipped: 1`（`duplicateNotifyCreditsOnlyOnce` expected 100 but was 200）；修复对照副本 `mvn -o test`：`Tests run: 23, Failures: 0, Errors: 0, Skipped: 1`（`BUILD SUCCESS`，`Total time: 8.205 s`）。前端本期无源码变更，未重新构建。
 
+2026-12-27 第 13 期（事件接入中心，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`，未跑 `mvn clean`）：**531** 个测试全部通过（`Tests run: 531, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 486 用例零修改/零删除 + 新增 45）；评审修复前 `530` 全绿日志 `target/scratch/mvn-test-p13-full.log`，最终全量日志 `target/scratch/mvn-test-p13-final.log`；`./mvnw -o -DskipTests package` 通过（`target/scratch/mvn-package-p13.log`）；前端 `npm run build` 通过（`✓ 1683 modules transformed`，`✓ built in 17.21s`，评审修复后最终重跑，`target/scratch/p13-frontend-build-final.log`）。夹具仓库 `85eab4e` 故障版本 `mvn -o test`：`Tests run: 28, Failures: 1, Errors: 0, Skipped: 1`（`target/scratch/p13-fixture-test-verify.log`，唯一失败为既有 `duplicateNotifyCreditsOnlyOnce` 故障断言）。
+
 2026-12-26 第 10 期（测试质量验证中心，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`）：**431** 个测试全部通过（`Tests run: 431, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 39.905 s`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 383 用例零修改断言保持通过，新增 48 个：`SurefireFrameCodecTest` 9、`SurefireReportParserTest` 10、`TestQualityServiceTest` 19、`TestQualityControllerTest` 5，以及 `SandboxCommandBuilderTest` / `PatchValidationServiceTest` 追加用例共 5 个）；日志 `target/scratch/mvn-test-phase10.log`（XML 汇总 `target/surefire-reports/TEST-*.xml` 431 / 0 / 0 / 0）。评审修复后 `./mvnw -o -DskipTests package` 通过（`Total time: 10.191 s`）。前端 `npm run build` 通过（`✓ 1664 modules transformed`、`✓ built in 23.55s`）。
 
 - 第 10 期新增/扩充测试类：
@@ -1342,6 +1374,7 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 第 10 期：`38-test-quality-new-failure.png`（调查任务 #50 切到 v2 `manual-test-construct`：沙箱验证 #15 `TEST_FAILED` 退出码 14、报告可用 + `测试未通过（FAILED）`、总 4 通过 1 失败 2 跳过 1、覆盖率 `NOT_AVAILABLE`、基线 #14 新增失败 1 / 持续失败 1 / 修复失败 0，用例表含 `新增失败`/`持续失败`/`跳过`/`通过` tag 与失败摘要）、`39-test-quality-fixed-baseline.png`（v3 `manual-fixture-construct`：沙箱验证 #16 `PASSED` 退出码 0、测试通过（PASSED）、3 通过 0 失败 1 跳过，基线 #15 修复失败 2，两条原失败用例均标绿色「修复失败」）、`40-ticket-patch-review-test-quality.png`（新工单 3 详情「补丁审核与交付」卡片：最新候选为真实 `glm-4-flash` 补丁 #12 v5 `READY` + 验证 #18 `COMPILE_FAILED`，内嵌测试质量显示 `NOT_AVAILABLE`/`无法判定`、计数全 `-`、覆盖率 `NOT_AVAILABLE`、原因 Alert、0 张用例表，下方 G2 批准/返工禁用与「无豁免」受限原因）、`41-test-quality-not-available.png`（调查页切到 v4 `manual-compile-construct` 验证 #17 `COMPILE_FAILED`：面板 `NOT_AVAILABLE` + `无法判定（NOT_AVAILABLE）`、计数全 `-`、原因 `NOT_EXECUTED`、基线对比显示 `-`，不渲染用例表）、`42-test-quality-baseline-invalid.png`（在 #16 面板输入跨快照基线 `12` 点击「应用基线对比」：内联错误 Alert `基线对比失败：TEST_QUALITY_BASELINE_INVALID - 基线验证与当前验证不属于同一快照…`，上方基线仍为 #15、`修复失败` 仍为 2，验证失败请求不污染数据）
 - 第 11 期：`43-knowledge-list.png`（知识库管理列表：2 行 `DRAFT` #2 与 `PUBLISHED` #1、状态/仓库/关键词筛选、来源工单链接、脱敏标记与「管理列表可含草稿、相似推荐只展示已发布」声明）、`44-knowledge-draft-edit-redaction.png`（草稿 #2 编辑页：`草稿（DRAFT）`、脱敏告警 Alert、7 条 `knowledge_ref` 来源表、可编辑标题与三段摘要、本地操作者输入、保存草稿/发布知识按钮）、`45-knowledge-published-detail.png`（已发布 #1 只读详情：`已发布（PUBLISHED）`、来源与 7 条引用、只读提示与禁用字段、无发布按钮）、`46-ticket-similar-knowledge.png`（工单 1 详情「相似历史知识（仅供参考，不作为本次调查证据）」卡片：查询指纹 `37d4360c…`、关键词 8、命中知识 #1、`指纹精确匹配 + 关键词` tag、命中 `notify`、关键词分 1、摘要与来源工单链接）、`47-knowledge-negative-no-match.png`（工单 5 详情：查询指纹 `未生成（NULL）`、关键词 5、无匹配已发布知识时显示空态原因「不硬凑无关条目」，无列表项/表格）、`48-knowledge-backend-unreachable.png`（停止后端后知识库页面：红色错误 Alert `加载知识列表失败：SERVER_UNAVAILABLE - 无法连接后端服务，请确认后端已启动（http://localhost:8083）` + 重试按钮，0 个表格与 0 个空态占位）
 - 第 12 期：`49-payment-fault-duplicate-credit.png`（8090 故障版状态页：订单 `O-1001` 100 分、余额 **200**、流水 2 条 `CREDIT` 与通知 2 条 `SUCCESS` 同 `N-1001`）、`50-payment-fixed-idempotent.png`（8091 修复对照状态页：余额 **100**、流水 1 条 `CREDIT`、通知 2 条 `SUCCESS` + `DUPLICATE_IGNORED`）、`51-snapshot-13-indexed.png`（快照 #13 代码索引：job #15 `SUCCESS`、24 文件、21 解析 Java、271 符号、1286 调用边、42.15% 解析率）、`52-ticket-8-investigation.png`（工单 #8 调查任务 #53 `CONCLUDED`：`glm-4-flash`、HIGH 置信度、根因「`PayCallbackService.handle` 没有对 `notifyId` 进行幂等校验」、有效证据 `PayCallbackService.java:32-58` 与 1 条未解析调用边告警）、`53-ticket-8-fault-baseline-test-quality.png`（验证 #21 `TEST_FAILED` 测试质量 `FAILED`：23 总 / 21 过 / 1 败 / 1 跳过、`duplicateNotifyCreditsOnlyOnce` expected 100 but was 200、覆盖率 `NOT_AVAILABLE`）、`54-ticket-8-fix-verified-test-quality.png`（验证 #22 测试质量 `PASSED`：23 总 / 22 过 / 0 败 / 1 跳过、基线 #21 新增 0 / 修复 1 / 未变 0、`duplicateNotifyCreditsOnlyOnce` 标「修复失败」）
+- 第 13 期：`55-payment-duplicate-credit-status.png`（8090 状态页余额 400、4 条 `CREDIT` 与 4 条 `SUCCESS` 通知，同 `N-1001`/`N-1002` 各重复 1 次）、`56-event-list-auto-ticket-merge.png`（评审修复后事件列表：`p13-review-merge-1` `TICKET_CREATED` 合并计数 3 → 工单 #19，`-2`/`-3` `MERGED` → #33；同时可见 #24/#25 全链路主事件与合并事件、噪音/未映射/脱敏状态）、`57-event-primary-detail.png`（修复后主事件 #33 详情：`ANOMALY` 指纹、合并键、Payload 哈希、合并计数 3、关联工单 #19）、`58-event-merged-detail.png`（修复后合并事件 #34 详情：`MERGED`、主事件 #33、关联工单 #19、合并计数 2；修复前 #24/#25 截图归档于 `target/scratch/phase13-prereview-shots/`）、`59-event-redaction-detail.png`（事件 #32 详情：`已脱敏` 标签、`password=Su***65` 与 `apiKey=sk***yz` 掩码）、`60-ticket-17-auto-investigation.png`（自动工单 #17 `BUG-20261227-0006`：`WAITING_REVIEW`、来源事件 #24、快照 #15、调查任务 #55 `CONCLUDED`）、`61-event-backend-unreachable.png`（停止后端后事件列表红色 `SERVER_UNAVAILABLE` 错误 Alert + 重试按钮，0 表格）
 
 ## 协作文档
 

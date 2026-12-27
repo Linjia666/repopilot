@@ -93,6 +93,24 @@ public class TicketService {
     }
 
     public TicketDetailView createTicket(CreateTicketRequest request) {
+        return createInternal(request, "HUMAN", null);
+    }
+
+    /** Creates an OPEN ticket from an accepted ingest event with an explicit EVENT_INGEST audit actor. */
+    public TicketDetailView createTicketFromEvent(CreateTicketRequest request) {
+        return createTicketFromEvent(request, null);
+    }
+
+    /**
+     * The optional fingerprint override preserves the event's canonical business-anomaly fingerprint
+     * on the ticket without fabricating Java stack frames.
+     */
+    public TicketDetailView createTicketFromEvent(CreateTicketRequest request, String errorFingerprintOverride) {
+        return createInternal(request, EventTicketRules.TICKET_AUDIT_ACTOR, errorFingerprintOverride);
+    }
+
+    private TicketDetailView createInternal(CreateTicketRequest request, String actorType,
+                                            String errorFingerprintOverride) {
         if (request == null) {
             throw invalid("请求体不能为空");
         }
@@ -109,6 +127,9 @@ public class TicketService {
                         id = transactionTemplate.execute(status -> {
                             BugTicket ticket = new BugTicket();
                             applyFields(ticket, fields);
+                            if (errorFingerprintOverride != null && !errorFingerprintOverride.isBlank()) {
+                                ticket.setErrorFingerprint(errorFingerprintOverride);
+                            }
                             ticket.setTicketNo(nextTicketNo());
                             ticket.setStatus(TicketStateMachine.Status.OPEN.name());
                             ticket.setReporter(reporter);
@@ -120,7 +141,7 @@ public class TicketService {
                                     "snapshotId", fields.snapshotId(),
                                     "commitSha", fields.commitSha());
                             auditService.record(ticket.getId(), "TICKET", ticket.getId(), "TICKET_CREATED",
-                                    null, ticket.getStatus(), "HUMAN", reporter, detail);
+                                    null, ticket.getStatus(), actorType, reporter, detail);
                             return ticket.getId();
                         });
                         break;
