@@ -2,10 +2,9 @@
   <div>
     <div class="toolbar">
       <el-button @click="router.push('/tickets')">返回列表</el-button>
-      <h2 class="page-title" style="margin: 0">
+      <h2 class="page-title mono" style="margin: 0">
         {{ ticket ? `${ticket.ticketNo} · ${ticket.title}` : '工单详情' }}
       </h2>
-      <el-tag v-if="ticket" :type="ticketStatusType(ticket.status)">{{ ticket.status }}</el-tag>
       <el-button :loading="loading" @click="loadAll(false)">刷新</el-button>
     </div>
 
@@ -22,18 +21,36 @@
       </template>
     </el-alert>
 
-    <el-card v-if="ticket" shadow="never" style="margin-bottom: 16px">
-      <div class="operator-row">
+    <div v-if="ticket" class="rp-status-strip">
+      <span class="rp-mono">{{ ticket.ticketNo }}</span>
+      <el-tag :type="ticketStatusType(ticket.status)">{{ ticket.status }}</el-tag>
+      <span class="rp-mono">{{ ticket.priority }} · {{ ticket.repositoryFullName }}</span>
+      <span class="rp-mono">快照 #{{ ticket.snapshotId }} · {{ (ticket.commitSha || '').slice(0, 12) }}</span>
+      <div class="rp-operator-inline">
         <span class="operator-label">本地操作者</span>
         <el-input
           v-model="operator"
-          placeholder="填写本地操作者标识（如 taylor）"
-          style="width: 240px"
+          placeholder="taylor"
+          style="width: 130px"
           clearable
         />
-        <span class="hint-inline">仅作为审计中的受信本地标识，非登录认证身份</span>
       </div>
-    </el-card>
+    </div>
+
+    <div v-if="ticket" class="rp-gate" aria-label="门禁进度">
+      <span class="rp-gate-label">门禁进度</span>
+      <span class="rp-gate-step" :class="{ 'is-done': ['FIXING', 'VERIFYING', 'RESOLVED'].includes(ticket.status), 'is-current': ['INVESTIGATING', 'WAITING_REVIEW'].includes(ticket.status) }">
+        G1 调查{{ ['FIXING', 'VERIFYING', 'RESOLVED'].includes(ticket.status) ? ' · 已确认' : (ticket.status === 'WAITING_REVIEW' ? ' · 待确认' : (ticket.status === 'INVESTIGATING' ? ' · 进行中' : ' · 待启动')) }}
+      </span>
+      <span class="rp-gate-sep">→</span>
+      <span class="rp-gate-step" :class="{ 'is-done': ['VERIFYING', 'RESOLVED'].includes(ticket.status), 'is-current': ticket.status === 'FIXING' }">
+        G2 审核{{ ['VERIFYING', 'RESOLVED'].includes(ticket.status) ? ' · 已批准' : (ticket.status === 'FIXING' ? ' · 待审核' : ' · 未开放') }}
+      </span>
+      <span class="rp-gate-sep">→</span>
+      <span class="rp-gate-step" :class="{ 'is-done': ticket.status === 'RESOLVED', 'is-current': ticket.status === 'VERIFYING' }">
+        G3 交付{{ ticket.status === 'RESOLVED' ? ' · 已交付' : (ticket.status === 'VERIFYING' ? ' · 待交付' : ' · 未开放') }}
+      </span>
+    </div>
 
     <el-card v-if="ticket" shadow="never" style="margin-bottom: 16px">
       <template #header>
@@ -146,7 +163,7 @@
             </el-button>
           </div>
         </template>
-        <el-table :data="ticket.investigations" border stripe empty-text="尚未关联调查任务">
+        <el-table :data="ticket.investigations" border empty-text="尚未关联调查任务">
           <el-table-column prop="id" label="关联 ID" width="90" />
           <el-table-column prop="investigationTaskId" label="任务 ID" width="90" />
           <el-table-column prop="relationType" label="关联类型" width="140" />
@@ -182,7 +199,7 @@
             </div>
           </div>
         </template>
-        <el-table :data="ticket.businessModules" border stripe empty-text="尚未关联业务模块">
+        <el-table :data="ticket.businessModules" border empty-text="尚未关联业务模块">
           <el-table-column label="模块" min-width="190">
             <template #default="{ row }">
               <el-link type="primary" @click="router.push(`/modules/${row.moduleId}`)">{{ row.moduleName }}</el-link>
@@ -396,7 +413,7 @@
           <div v-if="impact.inferenceNote" class="hint-inline" style="margin-bottom: 6px">
             推断校验说明：{{ impact.inferenceNote }}
           </div>
-          <el-table :data="inferenceItems" border stripe size="small" :empty-text="inferenceEmptyText">
+          <el-table :data="inferenceItems" border size="small" :empty-text="inferenceEmptyText">
             <el-table-column label="类别" width="110">
               <template #default="{ row }">
                 <el-tag size="small" :type="impactCategoryTag(row.category)">
@@ -643,7 +660,7 @@
           </el-alert>
 
           <div class="section-title" style="margin: 8px 0 4px">审核记录（{{ patchReview.reviews.length }}）</div>
-          <el-table :data="patchReview.reviews" border stripe size="small" empty-text="尚无审核记录">
+          <el-table :data="patchReview.reviews" border size="small" empty-text="尚无审核记录">
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column label="结论" width="100">
               <template #default="{ row }">
@@ -672,7 +689,7 @@
           </el-table>
 
           <div class="section-title" style="margin: 10px 0 4px">交付记录（{{ patchReview.deliveries.length }}）</div>
-          <el-table :data="patchReview.deliveries" border stripe size="small" empty-text="尚无交付记录">
+          <el-table :data="patchReview.deliveries" border size="small" empty-text="尚无交付记录">
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column prop="reviewId" label="审核 ID" width="86" />
             <el-table-column label="补丁 / 验证" min-width="150">
@@ -733,7 +750,7 @@
             <span class="hint-inline">只追加，无修改/删除入口</span>
           </div>
         </template>
-        <el-table :data="audits" border stripe size="small">
+        <el-table :data="audits" border size="small">
           <el-table-column prop="id" label="ID" width="70" />
           <el-table-column prop="action" label="动作" width="200" />
           <el-table-column label="状态变化" width="200">
@@ -1894,27 +1911,36 @@ onUnmounted(() => {
 }
 
 .hint-inline {
-  color: #909399;
+  color: var(--rp-text-2);
   font-size: 12px;
 }
+
+.rp-status-strip { font-size: 12px; color: var(--rp-text-2); }
+.rp-operator-inline { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.operator-label { font-size: 12px; color: var(--rp-text-2); }
+.rp-gate-label { font-weight: 600; color: var(--rp-text); }
 
 .text-block {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--rp-font-mono);
   font-size: 12px;
   line-height: 1.6;
   max-height: 360px;
   overflow: auto;
+  background: var(--rp-surface-2);
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  padding: 8px 10px;
 }
 
 .comment-item {
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  background: #fafafa;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--rp-surface-2);
 }
 
 .comment-head {
@@ -1926,7 +1952,7 @@ onUnmounted(() => {
 }
 
 .comment-time {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
 }
 

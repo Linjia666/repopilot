@@ -45,7 +45,13 @@
       </div>
     </el-card>
 
-    <el-table v-loading="loading" :data="tickets" border stripe>
+    <div v-if="loading && tickets.length === 0" class="rp-skeleton" aria-label="加载中">
+      <div class="rp-skeleton-bar" style="width: 100%"></div>
+      <div class="rp-skeleton-bar" style="width: 86%"></div>
+      <div class="rp-skeleton-bar" style="width: 92%"></div>
+      <div class="rp-skeleton-bar" style="width: 78%"></div>
+    </div>
+    <el-table v-loading="loading" :data="tickets" border>
       <el-table-column prop="ticketNo" label="工单号" width="170" />
       <el-table-column label="标题" min-width="260">
         <template #default="{ row }">

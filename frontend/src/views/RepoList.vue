@@ -35,7 +35,7 @@
       style="margin-bottom: 12px"
     />
 
-    <el-table v-loading="loading" :data="repositories" border stripe>
+    <el-table v-loading="loading" :data="repositories" border>
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column label="仓库" min-width="230">
         <template #default="{ row }">

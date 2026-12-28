@@ -181,7 +181,7 @@ watch(
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #606266;
+  color: var(--rp-text-2);
   margin-bottom: 10px;
 }
 
@@ -194,11 +194,11 @@ watch(
 }
 
 .similar-item {
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
   padding: 10px 12px;
   margin-bottom: 10px;
-  background: #fafafa;
+  background: var(--rp-surface-2);
 }
 
 .similar-head {
@@ -215,7 +215,7 @@ watch(
 }
 
 .score {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
 }
 
@@ -225,14 +225,14 @@ watch(
   gap: 4px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
   margin-bottom: 6px;
 }
 
 .excerpt {
   font-size: 12px;
   line-height: 1.7;
-  color: #303133;
+  color: var(--rp-text);
   white-space: pre-wrap;
   word-break: break-word;
   margin-bottom: 4px;
@@ -240,7 +240,7 @@ watch(
 
 .excerpt-label {
   font-weight: 600;
-  color: #606266;
+  color: var(--rp-text-2);
 }
 
 .similar-actions {

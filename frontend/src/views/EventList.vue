@@ -51,7 +51,12 @@
     </el-card>
 
     <div v-if="!loadError" v-loading="loading">
-      <el-table v-if="events.length > 0" :data="events" border stripe>
+      <div v-if="loading && events.length === 0" class="rp-skeleton" aria-label="加载中">
+        <div class="rp-skeleton-bar" style="width: 100%"></div>
+        <div class="rp-skeleton-bar" style="width: 90%"></div>
+        <div class="rp-skeleton-bar" style="width: 82%"></div>
+      </div>
+      <el-table v-if="events.length > 0" :data="events" border>
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column label="事件 ID" min-width="200">
           <template #default="{ row }">

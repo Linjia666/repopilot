@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="rp-inv-root">
     <div class="toolbar">
       <el-button @click="goBack">返回</el-button>
       <h2 class="page-title" style="margin: 0">缺陷调查 · 快照 #{{ snapshotId }}</h2>
@@ -207,7 +207,7 @@
         </el-descriptions>
       </el-card>
 
-      <el-card shadow="never" style="margin-bottom: 16px">
+      <el-card class="rp-inv-steps" shadow="never" style="margin-bottom: 16px">
         <template #header>
           <div class="card-head">
             <span class="section-title">步骤时间线（{{ steps.length }}）</span>
@@ -266,7 +266,7 @@
         </el-timeline>
       </el-card>
 
-      <el-card v-if="taskDetail.report" shadow="never" style="margin-bottom: 16px">
+      <el-card v-if="taskDetail.report" class="rp-inv-report" shadow="never" style="margin-bottom: 16px">
         <template #header>
           <div class="card-head">
             <span class="section-title">诊断报告</span>
@@ -515,7 +515,7 @@
 
             <template v-if="patch.status === 'READY'">
               <h3 class="report-h">Unified Diff</h3>
-              <div v-if="diffLines.length > 0" class="diff-view mono">
+              <div v-if="diffLines.length > 0" class="diff-view rp-diff mono">
                 <div
                   v-for="(line, idx) in diffLines"
                   :key="idx"
@@ -1469,7 +1469,7 @@ onBeforeUnmount(() => {
 
 .hint-inline {
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
 }
 
 .create-row {
@@ -1481,7 +1481,7 @@ onBeforeUnmount(() => {
 }
 
 .empty-hint {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 13px;
   padding: 8px 0;
 }
@@ -1491,10 +1491,10 @@ onBeforeUnmount(() => {
 }
 
 .step-card {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
   padding: 10px 12px;
-  background: #fff;
+  background: var(--rp-surface);
 }
 
 .step-head {
@@ -1511,14 +1511,14 @@ onBeforeUnmount(() => {
 
 .step-duration {
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
 }
 
 .step-block {
   margin: 6px 0;
   padding: 8px;
-  background: #f5f7fa;
-  border-radius: 4px;
+  background: var(--rp-bg);
+  border-radius: var(--rp-radius-sm);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1545,17 +1545,17 @@ onBeforeUnmount(() => {
 
 .evidence-label {
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
 }
 
 .unresolved-inline {
-  color: #e6a23c;
+  color: var(--rp-warning);
   font-size: 12px;
 }
 
 .polling-hint {
   font-size: 12px;
-  color: #e6a23c;
+  color: var(--rp-warning);
   margin-left: 8px;
   font-weight: normal;
 }
@@ -1581,15 +1581,15 @@ onBeforeUnmount(() => {
 }
 
 .report-evidence {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
   padding: 10px;
   margin-bottom: 8px;
 }
 
 .report-evidence.rejected {
   border-color: #f3d19e;
-  background: #fdf6ec;
+  background: var(--rp-warning-bg);
 }
 
 .evidence-head {
@@ -1606,7 +1606,7 @@ onBeforeUnmount(() => {
 .evidence-edge {
   margin-top: 6px;
   font-size: 12px;
-  color: #606266;
+  color: var(--rp-text-2);
 }
 
 .unresolved-block {
@@ -1625,7 +1625,7 @@ onBeforeUnmount(() => {
 
 .report-meta {
   font-size: 12px;
-  color: #606266;
+  color: var(--rp-text-2);
 }
 
 .patch-actions {
@@ -1638,7 +1638,7 @@ onBeforeUnmount(() => {
 .patch-version-hint {
   font-size: 12px;
   font-weight: normal;
-  color: #909399;
+  color: var(--rp-text-muted);
   margin-left: 6px;
 }
 
@@ -1654,7 +1654,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   font-size: 13px;
-  color: #606266;
+  color: var(--rp-text-2);
   padding: 6px 0;
 }
 
@@ -1664,16 +1664,30 @@ onBeforeUnmount(() => {
   gap: 12px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #606266;
+  color: var(--rp-text-2);
   margin-bottom: 8px;
 }
 
+.rp-inv-root {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: start;
+}
+.rp-inv-root > * { grid-column: 1 / -1; min-width: 0; }
+.rp-inv-steps { grid-column: 1; scroll-margin-top: 64px; }
+.rp-inv-report { grid-column: 2; scroll-margin-top: 64px; }
+@media (max-width: 1100px) {
+  .rp-inv-root { display: flex; flex-direction: column; }
+}
+
 .diff-view {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-  background: #fafafa;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-surface-2);
   overflow: auto;
   max-height: 680px;
+  font-family: var(--rp-font-mono);
   font-size: 12px;
   line-height: 1.55;
   padding: 6px 0;
@@ -1686,33 +1700,33 @@ onBeforeUnmount(() => {
 }
 
 .diff-add {
-  background: #e6ffec;
-  color: #116329;
+  background: var(--rp-diff-add-bg);
+  color: var(--rp-diff-add-text);
 }
 
 .diff-del {
-  background: #ffebe9;
-  color: #82071e;
+  background: var(--rp-diff-del-bg);
+  color: var(--rp-diff-del-text);
 }
 
 .diff-hunk {
-  background: #ddf4ff;
-  color: #0550ae;
+  background: var(--rp-info-bg);
+  color: var(--rp-info);
 }
 
 .diff-file {
-  background: #f0f0f0;
-  color: #24292f;
+  background: var(--rp-surface-hover);
+  color: var(--rp-text);
   font-weight: 600;
 }
 
 .diff-ctx {
-  color: #57606a;
+  color: var(--rp-text-2);
 }
 
 .patch-edit {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
   padding: 8px 10px;
   margin-bottom: 8px;
 }
@@ -1727,14 +1741,16 @@ onBeforeUnmount(() => {
 .patch-snippet-label {
   margin-top: 8px;
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
 }
 
 .patch-snippet {
   margin: 4px 0 0;
   padding: 8px;
-  background: #f5f7fa;
-  border-radius: 4px;
+  background: var(--rp-surface-2);
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  font-family: var(--rp-font-mono);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1744,7 +1760,7 @@ onBeforeUnmount(() => {
 
 .sandbox-message {
   font-size: 13px;
-  color: #606266;
+  color: var(--rp-text-2);
   margin-bottom: 8px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1760,9 +1776,11 @@ onBeforeUnmount(() => {
 .sandbox-log {
   margin: 0 0 12px;
   padding: 10px;
-  background: #1e1e1e;
-  color: #d4d4d4;
-  border-radius: 6px;
+  background: var(--rp-surface-2);
+  color: var(--rp-text);
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  font-family: var(--rp-font-mono);
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -1772,6 +1790,6 @@ onBeforeUnmount(() => {
 }
 
 :deep(.selected-row) {
-  background-color: #eef5ff !important;
+  background-color: var(--rp-accent-soft) !important;
 }
 </style>

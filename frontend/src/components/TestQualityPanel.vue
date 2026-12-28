@@ -405,7 +405,7 @@ watch(
 }
 .tqp-compare {
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
+  border-radius: var(--rp-radius-sm);
   padding: 8px 10px;
   margin-bottom: 10px;
 }
@@ -448,7 +448,7 @@ watch(
 .tqp-detail {
   background: var(--el-fill-color-light);
   padding: 8px;
-  border-radius: 4px;
+  border-radius: var(--rp-radius-sm);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 280px;

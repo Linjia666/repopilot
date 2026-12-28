@@ -81,14 +81,10 @@
 
       <el-card shadow="never" style="margin-bottom: 16px">
         <template #header>脱敏后业务上下文与堆栈</template>
-        <div style="font-size: 13px; margin-bottom: 8px"><strong>标题：</strong>{{ event.title }}</div>
+        <div style="font-size: 13px; margin-bottom: 6px"><strong>标题：</strong>{{ event.title }}</div>
         <div style="font-size: 13px; margin-bottom: 8px; white-space: pre-wrap"><strong>描述：</strong>{{ event.description }}</div>
-        <div style="font-size: 13px; margin-bottom: 8px; white-space: pre-wrap">
-          <strong>businessContext：</strong>{{ event.businessContextJson ?? '-' }}
-        </div>
-        <div v-if="event.stackLog" style="font-size: 12px; white-space: pre-wrap" class="mono">
-          <strong>stack：</strong>{{ event.stackLog }}
-        </div>
+        <div class="rp-code" style="margin-bottom: 8px">{{ event.businessContextJson ?? '-' }}</div>
+        <pre v-if="event.stackLog" class="rp-code">{{ event.stackLog }}</pre>
       </el-card>
     </div>
   </div>

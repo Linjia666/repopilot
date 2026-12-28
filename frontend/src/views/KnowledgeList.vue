@@ -48,7 +48,7 @@
     </el-card>
 
     <div v-if="!loadError" v-loading="loading">
-      <el-table v-if="entries.length > 0" :data="entries" border stripe>
+      <el-table v-if="entries.length > 0" :data="entries" border>
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column label="标题" min-width="230">
           <template #default="{ row }">

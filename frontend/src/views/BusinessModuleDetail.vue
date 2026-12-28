@@ -97,7 +97,7 @@
             <el-button size="small" type="primary" plain @click="openAssetDialog()">新增资产</el-button>
           </div>
         </template>
-        <el-table :data="module.assets" border stripe empty-text="尚未登记业务资产">
+        <el-table :data="module.assets" border empty-text="尚未登记业务资产">
           <el-table-column prop="id" label="ID" width="70" />
           <el-table-column label="类型" width="120">
             <template #default="{ row }">
@@ -146,7 +146,7 @@
             </div>
           </div>
         </template>
-        <el-table :data="module.codeRefs" border stripe empty-text="尚未登记代码关联">
+        <el-table :data="module.codeRefs" border empty-text="尚未登记代码关联">
           <el-table-column prop="id" label="ID" width="70" />
           <el-table-column label="文件路径" min-width="260">
             <template #default="{ row }">
@@ -196,7 +196,7 @@
             <span class="hint-inline">在工单详情页关联/解除，不改工单状态机</span>
           </div>
         </template>
-        <el-table :data="module.linkedTickets" border stripe empty-text="尚未有关联工单">
+        <el-table :data="module.linkedTickets" border empty-text="尚未有关联工单">
           <el-table-column label="工单号" width="180">
             <template #default="{ row }">
               <el-link type="primary" @click="router.push(`/tickets/${row.ticketId}`)">{{ row.ticketNo }}</el-link>
@@ -653,12 +653,12 @@ onMounted(() => load())
 }
 
 .hint-inline {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
 }
 
 .sub-line {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -686,22 +686,22 @@ onMounted(() => load())
 }
 
 .count-chip.ok {
-  background: #f0f9eb;
-  color: #67c23a;
+  background: var(--rp-success-bg);
+  color: var(--rp-success);
 }
 
 .count-chip.bad {
-  background: #fef0f0;
-  color: #f56c6c;
+  background: var(--rp-danger-bg);
+  color: var(--rp-danger);
 }
 
 .count-chip.warn {
-  background: #fdf6ec;
-  color: #e6a23c;
+  background: var(--rp-warning-bg);
+  color: var(--rp-warning);
 }
 
 .count-chip.mute {
-  background: #f4f4f5;
-  color: #909399;
+  background: var(--rp-neutral-bg);
+  color: var(--rp-text-muted);
 }
 </style>

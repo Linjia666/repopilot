@@ -144,10 +144,10 @@ function jump() {
 
 <style scoped>
 .source-viewer {
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
+  border: 1px solid var(--rp-border-strong);
+  border-radius: var(--rp-radius-sm);
   overflow: hidden;
-  background: #fff;
+  background: var(--rp-surface);
 }
 
 .source-toolbar {
@@ -155,8 +155,8 @@ function jump() {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  background: #f5f7fa;
-  border-bottom: 1px solid #dcdfe6;
+  background: var(--rp-bg);
+  border-bottom: 1px solid var(--rp-border-strong);
   flex-wrap: wrap;
 }
 
@@ -178,17 +178,17 @@ function jump() {
 .source-meta {
   padding: 6px 10px;
   font-size: 12px;
-  color: #606266;
-  background: #fafafa;
-  border-bottom: 1px solid #ebeef5;
+  color: var(--rp-text-2);
+  background: var(--rp-surface-2);
+  border-bottom: 1px solid var(--rp-border);
 }
 
 .source-pre {
   font-family: Consolas, 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.55;
-  background: #1e1e1e;
-  color: #d4d4d4;
+  background: var(--rp-surface-2);
+  color: var(--rp-text);
   overflow-x: auto;
   padding: 8px 0;
   max-height: 520px;
@@ -201,7 +201,7 @@ function jump() {
 }
 
 .source-line.highlighted {
-  background: #3a3d1f;
+  background: var(--rp-warning-bg);
 }
 
 .line-no {
@@ -209,7 +209,7 @@ function jump() {
   width: 56px;
   padding-right: 12px;
   text-align: right;
-  color: #858585;
+  color: var(--rp-text-muted);
   user-select: none;
 }
 
@@ -221,7 +221,7 @@ function jump() {
 .source-empty,
 .source-loading {
   padding: 24px;
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 13px;
 }
 

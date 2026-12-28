@@ -63,7 +63,7 @@
         <div class="section-title" style="margin: 12px 0 6px">
           关联引用（knowledge_ref，共 {{ entry.refs.length }} 条）
         </div>
-        <el-table v-if="entry.refs.length > 0" :data="entry.refs" border stripe size="small">
+        <el-table v-if="entry.refs.length > 0" :data="entry.refs" border size="small">
           <el-table-column label="类型" width="180">
             <template #default="{ row }">{{ refTypeLabel(row.refType) }}（{{ row.refType }}）</template>
           </el-table-column>
@@ -332,7 +332,7 @@ watch(
 }
 
 .hint-inline {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
 }
 

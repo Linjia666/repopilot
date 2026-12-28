@@ -766,12 +766,12 @@ onBeforeUnmount(() => {
 .section-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--rp-text);
 }
 
 .job-id {
   margin-left: 8px;
-  color: #909399;
+  color: var(--rp-text-muted);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 13px;
 }
@@ -779,13 +779,13 @@ onBeforeUnmount(() => {
 .progress-text {
   margin-top: 6px;
   font-size: 12px;
-  color: #606266;
+  color: var(--rp-text-2);
 }
 
 .hint {
   margin-top: 10px;
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
   line-height: 1.6;
 }
 
@@ -798,20 +798,20 @@ onBeforeUnmount(() => {
 .search-summary {
   margin-bottom: 10px;
   font-size: 13px;
-  color: #606266;
+  color: var(--rp-text-2);
 }
 
 .sub-title {
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 600;
-  color: #303133;
+  color: var(--rp-text);
 }
 
 .sub {
   margin-top: 2px;
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
 }
 
 :deep(.clickable-row) {

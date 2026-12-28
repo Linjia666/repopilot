@@ -43,7 +43,7 @@
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="snapshots" border stripe>
+    <el-table v-loading="loading" :data="snapshots" border>
       <el-table-column prop="id" label="快照 ID" width="90" />
       <el-table-column label="Commit SHA" min-width="300">
         <template #default="{ row }">
@@ -286,6 +286,6 @@ onMounted(load)
 .index-sub {
   margin-top: 3px;
   font-size: 12px;
-  color: #909399;
+  color: var(--rp-text-muted);
 }
 </style>

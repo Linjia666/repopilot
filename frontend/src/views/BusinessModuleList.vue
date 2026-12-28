@@ -52,7 +52,7 @@
     </el-card>
 
     <template v-if="!loadError || modules.length > 0">
-      <el-table v-loading="loading" :data="modules" border stripe empty-text="该仓库暂无业务模块">
+      <el-table v-loading="loading" :data="modules" border empty-text="该仓库暂无业务模块">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column label="名称" min-width="190">
           <template #default="{ row }">
@@ -414,12 +414,12 @@ onMounted(load)
 }
 
 .hint-inline {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
 }
 
 .sub-line {
-  color: #909399;
+  color: var(--rp-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -433,27 +433,27 @@ onMounted(load)
 }
 
 .count-chip.ok {
-  background: #f0f9eb;
-  color: #67c23a;
+  background: var(--rp-success-bg);
+  color: var(--rp-success);
 }
 
 .count-chip.bad {
-  background: #fef0f0;
-  color: #f56c6c;
+  background: var(--rp-danger-bg);
+  color: var(--rp-danger);
 }
 
 .count-chip.warn {
-  background: #fdf6ec;
-  color: #e6a23c;
+  background: var(--rp-warning-bg);
+  color: var(--rp-warning);
 }
 
 .count-chip.mute {
-  background: #f4f4f5;
-  color: #909399;
+  background: var(--rp-neutral-bg);
+  color: var(--rp-text-muted);
 }
 
 .error-line {
-  color: #f56c6c;
+  color: var(--rp-danger);
   font-size: 12px;
   line-height: 1.5;
 }
