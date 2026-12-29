@@ -714,6 +714,8 @@
         </template>
       </el-card>
 
+      <PatchRepairPanel v-if="ticket" :ticket-id="ticketId" />
+
       <SimilarKnowledgePanel v-if="ticket" :ticket-id="ticketId" />
 
       <el-card shadow="never" style="margin-bottom: 16px">
@@ -1058,6 +1060,7 @@ import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from 
 import TestQualityPanel from '../components/TestQualityPanel.vue'
 import SimilarKnowledgePanel from '../components/SimilarKnowledgePanel.vue'
 import RuntimeEvidencePanel from '../components/RuntimeEvidencePanel.vue'
+import PatchRepairPanel from '../components/PatchRepairPanel.vue'
 
 const route = useRoute()
 const router = useRouter()

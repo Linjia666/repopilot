@@ -103,6 +103,9 @@ public interface CallEdgeMapper {
             @Param("jobId") Long jobId, @Param("fileId") Long fileId,
             @Param("startLine") int startLine, @Param("endLine") int endLine);
 
+    @Select("SELECT COUNT(*) FROM call_edge WHERE index_job_id = #{jobId} AND callee_name = #{calleeName}")
+    long countByJobAndCalleeName(@Param("jobId") Long jobId, @Param("calleeName") String calleeName);
+
     @Delete("DELETE FROM call_edge WHERE index_job_id = #{jobId}")
     int deleteByIndexJobId(@Param("jobId") Long jobId);
 }

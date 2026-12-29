@@ -86,6 +86,14 @@ public interface CodeSymbolMapper {
                                              @Param("startLine") int startLine, @Param("endLine") int endLine,
                                              @Param("limit") int limit);
 
+    @Select("SELECT COUNT(*) FROM code_symbol WHERE index_job_id = #{jobId} AND name = #{name} "
+            + "AND kind IN ('METHOD', 'CONSTRUCTOR')")
+    long countCallableByName(@Param("jobId") Long jobId, @Param("name") String name);
+
+    @Select("SELECT COUNT(*) FROM code_symbol WHERE index_job_id = #{jobId} AND name = #{name} "
+            + "AND kind IN ('CLASS', 'INTERFACE', 'ENUM', 'RECORD', 'ANNOTATION')")
+    long countTypeByName(@Param("jobId") Long jobId, @Param("name") String name);
+
     @Select("SELECT MIN(s.start_line) FROM code_symbol s JOIN indexed_file f ON f.id = s.file_id "
             + "WHERE s.index_job_id = #{jobId} AND f.path = #{filePath} AND s.name = #{name} "
             + "AND s.kind IN ('CLASS', 'INTERFACE', 'ENUM', 'RECORD', 'ANNOTATION')")

@@ -1087,3 +1087,132 @@ export interface RuntimeEvidenceBundleView {
   records: RuntimeBusinessRecordView[]
   queriedAt: string
 }
+
+// ---------- Phase 15: patch repair loop ----------
+
+export interface PatchRepairCompileError {
+  file: string | null
+  line: number | null
+  message: string
+}
+
+export interface PatchRepairFailedTest {
+  classname: string | null
+  testName: string | null
+  status: string | null
+  message: string | null
+}
+
+export interface PatchRepairBaselineCompare {
+  baselineValidationId: number | null
+  baselineReportStatus: string | null
+  compareStatus: string | null
+  newFailureCount: number | null
+  fixedFailureCount: number | null
+  unchangedFailureCount: number | null
+  compareNote: string | null
+}
+
+export interface PatchRepairFeedback {
+  round: number
+  sourcePatchVersion: number
+  sourceValidationId: number | null
+  sandboxStatus: string | null
+  errorCode: string | null
+  errorMessage: string | null
+  compileErrors: PatchRepairCompileError[]
+  failedTests: PatchRepairFailedTest[]
+  baselineCompare: PatchRepairBaselineCompare | null
+  editRejections: string[]
+  logExcerpt: string | null
+}
+
+export interface PatchRepairTestQualityView {
+  summaryId: number | null
+  reportStatus: string | null
+  reasonCode: string | null
+  reason: string | null
+  testVerdict: string | null
+  totalCount: number | null
+  passedCount: number | null
+  failedCount: number | null
+  errorCount: number | null
+  skippedCount: number | null
+  caseDurationMs: number | null
+  baselineValidationId: number | null
+  baselineReportStatus: string | null
+  compareStatus: string | null
+  compareNote: string | null
+  newFailureCount: number | null
+  fixedFailureCount: number | null
+  unchangedFailureCount: number | null
+}
+
+export interface PatchRepairLoopView {
+  id: number
+  ticketId: number
+  investigationTaskId: number
+  initialPatchSuggestionId: number
+  initialPatchVersion: number
+  initialValidationId: number | null
+  status: string
+  maxRounds: number
+  roundsUsed: number
+  finalPatchSuggestionId: number | null
+  finalPatchVersion: number | null
+  finalValidationId: number | null
+  errorCode: string | null
+  errorMessage: string | null
+  createdAt: string | null
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface PatchRepairRoundView {
+  id: number
+  loopId: number
+  roundNo: number
+  status: string
+  failureStage: string | null
+  sourcePatchSuggestionId: number
+  sourcePatchVersion: number
+  sourceValidationId: number | null
+  feedbackSummary: string | null
+  feedback: PatchRepairFeedback | null
+  generatedPatchSuggestionId: number | null
+  generatedPatchVersion: number | null
+  patchModelName: string | null
+  generatedPatchStatus: string | null
+  generatedPatchDiff: string | null
+  generatedPatchErrorCode: string | null
+  generatedPatchErrorMessage: string | null
+  validationId: number | null
+  validationStatus: string | null
+  validationErrorCode: string | null
+  validationErrorMessage: string | null
+  testQuality: PatchRepairTestQualityView | null
+  llmCallCount: number
+  errorCode: string | null
+  errorMessage: string | null
+  createdAt: string | null
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface PatchRepairTrajectoryView {
+  ticketId: number
+  ticketStatus: string
+  lockVersion: number | null
+  latestInvestigationTaskId: number | null
+  latestPatchSuggestionId: number | null
+  latestPatchVersion: number | null
+  latestPatchStatus: string | null
+  latestPatchModelName: string | null
+  latestValidationId: number | null
+  latestValidationStatus: string | null
+  canStart: boolean
+  startBlockReason: string | null
+  maxRounds: number
+  loop: PatchRepairLoopView | null
+  rounds: PatchRepairRoundView[]
+}

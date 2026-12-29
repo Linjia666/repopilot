@@ -7,6 +7,8 @@ import com.lin.repopilot.mapper.ImpactAnalysisMapper;
 import com.lin.repopilot.mapper.IndexJobMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
 import com.lin.repopilot.mapper.InvestigationTaskMapper;
+import com.lin.repopilot.mapper.PatchRepairLoopMapper;
+import com.lin.repopilot.mapper.PatchRepairRoundMapper;
 import com.lin.repopilot.mapper.PatchSuggestionMapper;
 import com.lin.repopilot.mapper.PatchValidationMapper;
 import com.lin.repopilot.mapper.SnapshotMapper;
@@ -15,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -47,6 +50,20 @@ public class StartupRecovery implements SmartInitializingSingleton {
     private final PatchValidationMapper patchValidationMapper;
     private final ImpactAnalysisMapper impactAnalysisMapper;
     private final TransactionTemplate transactionTemplate;
+
+    /** Optional Phase 15 mappers injected via setters so the original 12-arg constructor stays compatible. */
+    private PatchRepairLoopMapper patchRepairLoopMapper;
+    private PatchRepairRoundMapper patchRepairRoundMapper;
+
+    @Autowired(required = false)
+    public void setPatchRepairLoopMapper(PatchRepairLoopMapper patchRepairLoopMapper) {
+        this.patchRepairLoopMapper = patchRepairLoopMapper;
+    }
+
+    @Autowired(required = false)
+    public void setPatchRepairRoundMapper(PatchRepairRoundMapper patchRepairRoundMapper) {
+        this.patchRepairRoundMapper = patchRepairRoundMapper;
+    }
 
     public StartupRecovery(CloneJobMapper cloneJobMapper, SnapshotMapper snapshotMapper,
                            WorkspaceManager workspaceManager, IndexJobMapper indexJobMapper,
@@ -116,6 +133,22 @@ public class StartupRecovery implements SmartInitializingSingleton {
         if (failedInferences > 0) {
             log.warn("Marked {} stale impact analyses as FAILED (model inference interrupted); static facts kept",
                     failedInferences);
+        }
+        if (patchRepairRoundMapper != null) {
+            int failedRounds = patchRepairRoundMapper.failStale(
+                    "服务重启导致自动修复轮次中断，未完成的轮次已作废，已完成轮次保留", now);
+            if (failedRounds > 0) {
+                log.warn("Marked {} stale patch repair rounds as FAILED on startup; finished rounds kept",
+                        failedRounds);
+            }
+        }
+        if (patchRepairLoopMapper != null) {
+            int failedLoops = patchRepairLoopMapper.failStale(
+                    "服务重启导致自动修复循环中断，未完成的循环已作废，已完成轮次保留", now);
+            if (failedLoops > 0) {
+                log.warn("Marked {} stale patch repair loops as FAILED on startup; finished rounds kept",
+                        failedLoops);
+            }
         }
         return indexJobMapper.failStaleJobs(
                 "服务重启导致索引任务中断，未完成的索引已作废，部分索引行已清理", now);

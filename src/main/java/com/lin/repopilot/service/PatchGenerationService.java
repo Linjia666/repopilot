@@ -18,6 +18,7 @@ import com.lin.repopilot.model.dto.PatchSuggestionView;
 import com.lin.repopilot.model.dto.PatchValidationItem;
 import com.lin.repopilot.model.dto.PatchValidationView;
 import com.lin.repopilot.model.dto.ReportEvidenceItem;
+import com.lin.repopilot.model.dto.RuntimeEvidenceBundleView;
 import com.lin.repopilot.model.entity.IndexedFile;
 import com.lin.repopilot.model.entity.InvestigationTask;
 import com.lin.repopilot.model.entity.PatchSuggestion;
@@ -83,6 +84,24 @@ public class PatchGenerationService {
     private final ObjectMapper objectMapper;
     private final JavaParserSettings parserSettings;
 
+    /** Optional Phase 15 collaborators injected via setters to keep the original constructor compatible. */
+    private RuntimeEvidenceService runtimeEvidenceService;
+    private PatchSymbolValidator symbolValidator;
+
+    @Autowired(required = false)
+    public void setRuntimeEvidenceService(RuntimeEvidenceService runtimeEvidenceService) {
+        this.runtimeEvidenceService = runtimeEvidenceService;
+    }
+
+    @Autowired(required = false)
+    public void setSymbolValidator(PatchSymbolValidator symbolValidator) {
+        this.symbolValidator = symbolValidator;
+    }
+
+    /** Result of one synchronous repair-round generation (includes every chat() call attempted). */
+    public record GenerationOutcome(PatchSuggestion patch, int llmCalls) {
+    }
+
     @Autowired
     public PatchGenerationService(PatchSuggestionMapper patchMapper, InvestigationTaskMapper taskMapper,
                                   IndexedFileMapper indexedFileMapper, SourceService sourceService,
@@ -146,6 +165,9 @@ public class PatchGenerationService {
         if (cfg.getMaxRepairRounds() < 0 || cfg.getMaxRepairRounds() > 3) {
             throw new IllegalStateException("repopilot.patch.max-repair-rounds 必须在 0-3 之间");
         }
+        if (cfg.getMaxAutoRepairRounds() < 0 || cfg.getMaxAutoRepairRounds() > 3) {
+            throw new IllegalStateException("repopilot.patch.max-auto-repair-rounds 必须在 0-3 之间");
+        }
         if (cfg.getCorePoolSize() < 1 || cfg.getMaxPoolSize() < cfg.getCorePoolSize()
                 || cfg.getQueueCapacity() < 0) {
             throw new IllegalStateException("repopilot.patch 线程池配置非法");
@@ -204,6 +226,57 @@ public class PatchGenerationService {
             PatchSuggestion saved = patchMapper.findById(patchId);
             return toView(saved == null ? row : saved);
         }
+    }
+
+    /**
+     * Phase 15: creates the next patch version and runs generation synchronously for one automatic
+     * repair round. The caller (PatchRepairService) already owns serialization of the loop; this
+     * method only serializes version allocation/insert with normal generation. At most two chat()
+     * calls are made (one initial generation plus one JSON-format repair) regardless of the global
+     * max-repair-rounds setting, so three rounds can never exceed six calls.
+     */
+    public GenerationOutcome generateRepairVersion(Long taskId, PatchPromptBuilder.RepairContext repairContext) {
+        PatchSuggestion row = new PatchSuggestion();
+        synchronized (mutationLock) {
+            InvestigationTask task = taskMapper.findById(taskId);
+            if (task == null) {
+                throw new BizException(ErrorCode.NOT_FOUND, "调查任务不存在");
+            }
+            if (!"CONCLUDED".equals(task.getStatus())) {
+                throw new BizException(ErrorCode.PATCH_NOT_ALLOWED,
+                        "仅 CONCLUDED 调查任务可生成修复建议（当前状态：" + task.getStatus() + "）");
+            }
+            int version = patchMapper.nextVersion(taskId);
+            if (version < 1) {
+                version = 1;
+            }
+            row.setInvestigationTaskId(taskId);
+            row.setVersion(version);
+            row.setStatus(STATUS_PENDING);
+            String model = llmClient.modelName();
+            row.setModelName(model == null || model.isBlank() ? properties.getInvestigation().getModel() : model);
+            patchMapper.insert(row);
+        }
+        Long patchId = row.getId();
+        if (!llmClient.isConfigured()) {
+            patchMapper.markFailed(patchId, ErrorCode.LLM_NOT_CONFIGURED.name(),
+                    "未配置 BIGMODEL_API_KEY 环境变量，无法调用模型生成修复建议",
+                    null, null, 0L, LocalDateTime.now());
+            return new GenerationOutcome(patchMapper.findById(patchId), 0);
+        }
+        int[] llmCalls = new int[1];
+        long startedNanos = System.nanoTime();
+        try {
+            int updated = patchMapper.markGenerating(patchId, LocalDateTime.now());
+            if (updated == 1) {
+                PatchSuggestion fresh = patchMapper.findById(patchId);
+                executeGeneration(fresh == null ? row : fresh, startedNanos, repairContext, 1, llmCalls);
+            }
+        } catch (RuntimeException e) {
+            log.error("Patch generation {} crashed with {}", patchId, e.getClass().getName());
+            fail(patchId, PATCH_FAILED, "修复建议生成异常：" + failureReason(e), null, null, startedNanos);
+        }
+        return new GenerationOutcome(patchMapper.findById(patchId), llmCalls[0]);
     }
 
     public PatchSuggestionView getLatest(Long taskId, Integer version) {
@@ -270,14 +343,16 @@ public class PatchGenerationService {
             return;
         }
         try {
-            executeGeneration(patch, startedNanos);
+            executeGeneration(patch, startedNanos, null, -1, new int[1]);
         } catch (RuntimeException e) {
             log.error("Patch generation {} crashed with {}", patchId, e.getClass().getName());
             fail(patchId, PATCH_FAILED, "修复建议生成异常：" + failureReason(e), null, null, startedNanos);
         }
     }
 
-    private void executeGeneration(PatchSuggestion patch, long startedNanos) {
+    private void executeGeneration(PatchSuggestion patch, long startedNanos,
+                                   PatchPromptBuilder.RepairContext repairContext, int maxFormatRepairs,
+                                   int[] llmCalls) {
         Long patchId = patch.getId();
         InvestigationTask task = taskMapper.findById(patch.getInvestigationTaskId());
         if (task == null) {
@@ -306,7 +381,11 @@ public class PatchGenerationService {
             inputs.add(new PatchPromptBuilder.FileInput(file.path(), file.content(), file.ranges()));
             contents.put(file.path(), file.content());
         }
-        PatchPromptBuilder.PromptText prompt = promptBuilder.build(report, inputs, cfg);
+        PatchPromptBuilder.RuntimeEvidenceInput runtimeInput = loadRuntimeEvidence(task.getId());
+        PatchPromptBuilder.PromptText prompt = promptBuilder.build(report, inputs, cfg, runtimeInput,
+                repairContext);
+        int allowedFormatRepairs = maxFormatRepairs < 0
+                ? Math.max(0, cfg.getMaxRepairRounds()) : Math.max(0, maxFormatRepairs);
 
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(SystemMessage.from(prompt.systemPrompt()));
@@ -316,6 +395,7 @@ public class PatchGenerationService {
         while (true) {
             ChatResponse response;
             try {
+                llmCalls[0]++;
                 response = llmClient.chat(ChatRequest.builder().messages(messages).build());
             } catch (RuntimeException e) {
                 fail(patchId, ErrorCode.LLM_ERROR.name(), "模型调用失败：" + failureReason(e),
@@ -329,7 +409,7 @@ public class PatchGenerationService {
                 parsed = outcome;
                 break;
             }
-            if (repairsUsed < Math.max(0, cfg.getMaxRepairRounds())) {
+            if (repairsUsed < allowedFormatRepairs) {
                 repairsUsed++;
                 messages.add(AiMessage.from(rawText));
                 messages.add(UserMessage.from(PatchPromptBuilder.repairPrompt(outcome.error())));
@@ -341,7 +421,8 @@ public class PatchGenerationService {
         }
 
         PatchEditValidator.ValidationResult result = validator.validate(contents, selection.knownReasons(),
-                parsed.edits(), parsed.structuralErrors(), cfg, parserSettings.languageLevel());
+                parsed.edits(), parsed.structuralErrors(), cfg, parserSettings.languageLevel(),
+                task.getIndexJobId(), symbolValidator);
         PatchValidationView validation = toValidationView(result);
         String editsJson = writeJson(result.submitted());
         String validationJson = writeJson(validation);
@@ -366,6 +447,27 @@ public class PatchGenerationService {
         log.info("Patch suggestion {} READY: taskId={}, version={}, submitted={}, accepted={}, rejected={}, files={}",
                 patchId, task.getId(), patch.getVersion(), result.submitted().size(), result.accepted().size(),
                 result.items().size() - result.accepted().size(), result.fileChanges().size());
+    }
+
+    private PatchPromptBuilder.RuntimeEvidenceInput loadRuntimeEvidence(Long taskId) {
+        if (runtimeEvidenceService == null) {
+            return null;
+        }
+        try {
+            RuntimeEvidenceBundleView bundle = runtimeEvidenceService.getRuntimeEvidenceForTask(taskId);
+            if (bundle == null) {
+                return null;
+            }
+            // buildBundle only includes citations whose status is ACCEPTED; rejected citations
+            // and knowledge entries never reach the prompt.
+            PatchPromptBuilder.RuntimeEvidenceInput input =
+                    new PatchPromptBuilder.RuntimeEvidenceInput(bundle.logs(), bundle.records());
+            return input.isEmpty() ? null : input;
+        } catch (RuntimeException e) {
+            log.warn("Failed to load runtime evidence for patch prompt (task {}): {}", taskId,
+                    e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private Selection selectEligibleFiles(InvestigationTask task, InvestigationReport report) {

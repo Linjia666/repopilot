@@ -94,6 +94,8 @@ public class AppProperties {
         private int maxFileContextChars = 12000;
         private int maxInputChars = 32000;
         private int maxRepairRounds = 1;
+        /** Phase 15: max automatic repair rounds after the initial patch (0-3, code default). */
+        private int maxAutoRepairRounds = 3;
         private int corePoolSize = 1;
         private int maxPoolSize = 1;
         private int queueCapacity = 5;

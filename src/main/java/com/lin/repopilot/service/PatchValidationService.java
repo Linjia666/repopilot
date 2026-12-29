@@ -217,6 +217,46 @@ public class PatchValidationService {
         return toView(row, patch.getVersion());
     }
 
+    /**
+     * Phase 15: creates and executes one sandbox validation synchronously for an automatic repair
+     * round. Preflight runs before any row is created; if Docker/image is unavailable a 503
+     * BizException is thrown and nothing is persisted or executed on the host. The actual build and
+     * tests still run only inside the disposable Docker container via {@link #runJob(Long)}.
+     */
+    public SandboxValidationView validateForRepair(Long patchId) {
+        PatchSuggestion patch = patchMapper.findById(patchId);
+        if (patch == null) {
+            throw new BizException(ErrorCode.PATCH_NOT_FOUND, "修复建议不存在");
+        }
+        if (!"READY".equals(patch.getStatus()) || patch.getDiffText() == null
+                || patch.getDiffText().isBlank()) {
+            throw new BizException(ErrorCode.PATCH_NOT_READY,
+                    "仅 READY 且 diff 非空的修复建议可进行沙箱验证（当前状态：" + patch.getStatus() + "）");
+        }
+        AppProperties.Sandbox cfg = properties.getSandbox();
+        String preflightError = sandboxRunner.preflight(cfg);
+        if (preflightError != null) {
+            throw new BizException(ErrorCode.SANDBOX_UNAVAILABLE,
+                    "沙箱不可用，已拒绝执行（不会在宿主机执行构建/测试）：" + clip(preflightError, 300));
+        }
+        Long validationId;
+        synchronized (mutationLock) {
+            PatchValidation active = validationMapper.findActiveByPatchId(patchId);
+            if (active != null) {
+                return toView(active, patch.getVersion());
+            }
+            PatchValidation row = new PatchValidation();
+            row.setPatchSuggestionId(patchId);
+            row.setStatus("PENDING");
+            row.setImage(cfg.getImage());
+            validationMapper.insert(row);
+            validationId = row.getId();
+        }
+        runJob(validationId);
+        PatchValidation saved = validationMapper.findById(validationId);
+        return toView(saved, patch.getVersion());
+    }
+
     /** Executes one PENDING validation. Kept public for the executor lambda and unit tests. */
     public void runJob(Long validationId) {
         long startedNanos = System.nanoTime();

@@ -50,6 +50,23 @@ public class PatchEditValidator {
                                      Map<Integer, String> structuralErrors,
                                      AppProperties.Patch cfg,
                                      ParserConfiguration.LanguageLevel languageLevel) {
+        return validate(allowedFiles, fileRejectionReasons, submitted, structuralErrors, cfg, languageLevel,
+                null, null);
+    }
+
+    /**
+     * Phase 15 overload: additionally checks newly introduced calls against the task symbol index,
+     * JRE reflection and the baseline call graph via {@link PatchSymbolValidator}. The old 6-arg
+     * method keeps its original behaviour (no symbol check) for backward compatibility.
+     */
+    public ValidationResult validate(Map<String, String> allowedFiles,
+                                     Map<String, String> fileRejectionReasons,
+                                     List<PatchEditItem> submitted,
+                                     Map<Integer, String> structuralErrors,
+                                     AppProperties.Patch cfg,
+                                     ParserConfiguration.LanguageLevel languageLevel,
+                                     Long indexJobId,
+                                     PatchSymbolValidator symbolValidator) {
         List<PatchEditItem> edits = submitted == null ? List.of() : submitted;
         Map<String, String> allowed = allowedFiles == null ? Map.of() : allowedFiles;
         Map<String, String> knownReasons = fileRejectionReasons == null ? Map.of() : fileRejectionReasons;
@@ -173,17 +190,23 @@ public class PatchEditValidator {
                             if (!parsed.isSuccessful() || parsed.getResult().isEmpty()) {
                                 reasons.add("应用编辑后 JavaParser 解析失败：" + firstProblem(parsed));
                             } else {
-                                working.put(path, next);
-                                if (filesWithAccepted.add(path)) {
-                                    acceptedFileOrder.add(path);
+                                List<String> symbolReasons = symbolValidator == null ? List.of()
+                                        : symbolValidator.validate(current, next, indexJobId);
+                                if (!symbolReasons.isEmpty()) {
+                                    reasons.addAll(symbolReasons);
+                                } else {
+                                    working.put(path, next);
+                                    if (filesWithAccepted.add(path)) {
+                                        acceptedFileOrder.add(path);
+                                    }
+                                    acceptedPerFile.merge(path, 1, Integer::sum);
+                                    int startLine = lineAt(current, matchPos);
+                                    int endLine = lineAt(current, matchPos + Math.max(0, original.length() - 1));
+                                    items.add(new PatchValidationItem(idx, path, "ACCEPTED", null,
+                                            startLine, endLine));
+                                    acceptedEdits.add(new PatchEditItem(idx, path, original, replacement, rationale));
+                                    continue;
                                 }
-                                acceptedPerFile.merge(path, 1, Integer::sum);
-                                int startLine = lineAt(current, matchPos);
-                                int endLine = lineAt(current, matchPos + Math.max(0, original.length() - 1));
-                                items.add(new PatchValidationItem(idx, path, "ACCEPTED", null,
-                                        startLine, endLine));
-                                acceptedEdits.add(new PatchEditItem(idx, path, original, replacement, rationale));
-                                continue;
                             }
                         }
                     }
