@@ -39,6 +39,7 @@ frontend/node_modules/
 frontend/dist/
 workspace/
 .workbuddy/
+.workbuddy-ai/
 *.miora
 
 ### RepoPilot evaluation raw trajectories (local only) ###
