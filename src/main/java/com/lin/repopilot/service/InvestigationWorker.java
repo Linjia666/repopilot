@@ -164,12 +164,15 @@ public class InvestigationWorker {
         Set<String> seenFingerprints = new HashSet<>();
         SourceReadTracker readTracker = new SourceReadTracker();
         List<ChatMessage> messages = new ArrayList<>();
-        messages.add(SystemMessage.from(InvestigationPrompts.systemPrompt(
-                maxSteps, cfg.getMaxToolCallsPerStep(), cfg.getMaxEvidenceItems())));
-        messages.add(UserMessage.from(InvestigationPrompts.userPrompt(
-                task.getSnapshotId(), indexJob.getId(), task.getQuestion())));
+        RuntimeReadTracker runtimeReadTracker = new RuntimeReadTracker(objectMapper);
         int repairRoundsUsed = 0;
-
+        try {
+        toolbox.withRuntimeReads(runtimeReadTracker);
+        boolean runtimeEnabled = toolbox.runtimeToolsEnabled();
+        messages.add(SystemMessage.from(InvestigationPrompts.systemPrompt(
+                maxSteps, cfg.getMaxToolCallsPerStep(), cfg.getMaxEvidenceItems(), runtimeEnabled)));
+        messages.add(UserMessage.from(InvestigationPrompts.userPrompt(
+                task.getSnapshotId(), indexJob.getId(), task.getQuestion(), runtimeEnabled)));
         while (true) {
             if (counters.llmRounds >= maxSteps) {
                 terminate(taskId, BUDGET_EXCEEDED_STATUS, ErrorCode.BUDGET_EXCEEDED.name(),
@@ -327,6 +330,10 @@ public class InvestigationWorker {
                         stepSummary = clip(resultText, cfg.getMaxToolResultChars());
                         modelText = stepSummary + (truncated ? "\n...[truncated]" : "");
                     }
+                    if (InvestigationToolbox.QUERY_LOGS_BY_TRACE.equals(parsed.toolName())
+                            || InvestigationToolbox.QUERY_BUSINESS_RECORD.equals(parsed.toolName())) {
+                        toolbox.recordRuntimeReads(parsed.toolName(), stepSummary);
+                    }
                     appendStep(recorder, counters, "TOOL_RESULT", clip(parsed.toolName(), 50), null,
                             stepSummary, toolResult.resultStatus(), refs, toolMs);
                     messages.add(ToolExecutionResultMessage.from(request, modelText));
@@ -337,9 +344,12 @@ public class InvestigationWorker {
 
             // No tool requests: treat the model text as the structured final report.
             long validateStart = nanoClock.getAsLong();
-            InvestigationReportValidator.ValidationOutcome outcome = reportValidator.validate(
-                    aiMessage.text(), task.getSnapshotId(), indexJob.getId(), cfg.getMaxEvidenceItems(),
-                    readTracker);
+            RuntimeReadTracker runtimeReads = toolbox.runtimeReads();
+            InvestigationReportValidator.ValidationOutcome outcome = runtimeReads == null
+                    ? reportValidator.validate(aiMessage.text(), task.getSnapshotId(), indexJob.getId(),
+                            cfg.getMaxEvidenceItems(), readTracker)
+                    : reportValidator.validate(aiMessage.text(), task.getSnapshotId(), indexJob.getId(),
+                            cfg.getMaxEvidenceItems(), readTracker, runtimeReads, taskId);
             long validateMs = nanosToMs(nanoClock.getAsLong() - validateStart);
             if (outcome.valid()) {
                 InvestigationReport report = outcome.report();
@@ -389,6 +399,9 @@ public class InvestigationWorker {
             terminate(taskId, "FAILED", ErrorCode.REPORT_INVALID.name(),
                     "报告结构不合法：" + outcome.errorMessage(), startedNanos, counters);
             return;
+        }
+        } finally {
+            toolbox.clearRuntimeReads();
         }
     }
 

@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -47,6 +48,8 @@ public class InvestigationToolbox {
     public static final String GET_CALLEES = "get_callees";
     public static final String GET_SOURCE = "get_source";
     public static final String LIST_FILES = "list_files";
+    public static final String QUERY_LOGS_BY_TRACE = "query_logs_by_trace";
+    public static final String QUERY_BUSINESS_RECORD = "query_business_record";
 
     private static final List<String> KIND_LIST = List.of(
             "CLASS", "INTERFACE", "ENUM", "RECORD", "ANNOTATION", "METHOD", "CONSTRUCTOR", "FIELD");
@@ -61,13 +64,48 @@ public class InvestigationToolbox {
     private final SourceService sourceService;
     private final FileTreeService fileTreeService;
     private final ObjectMapper objectMapper;
+    private final RuntimeEvidenceService runtimeEvidenceService;
+    private final ThreadLocal<RuntimeReadTracker> activeRuntimeReads = new ThreadLocal<>();
 
     public InvestigationToolbox(IndexJobService indexJobService, SourceService sourceService,
                                 FileTreeService fileTreeService, ObjectMapper objectMapper) {
+        this(indexJobService, sourceService, fileTreeService, objectMapper, null);
+    }
+
+    @Autowired
+    public InvestigationToolbox(IndexJobService indexJobService, SourceService sourceService,
+                                FileTreeService fileTreeService, ObjectMapper objectMapper,
+                                RuntimeEvidenceService runtimeEvidenceService) {
         this.indexJobService = indexJobService;
         this.sourceService = sourceService;
         this.fileTreeService = fileTreeService;
         this.objectMapper = objectMapper;
+        this.runtimeEvidenceService = runtimeEvidenceService;
+    }
+
+    /** Whether runtime-only tools are registered on this toolbox. */
+    public boolean runtimeToolsEnabled() {
+        return runtimeEvidenceService != null;
+    }
+
+    /** Binds a fresh per-task runtime read tracker to the executing worker thread. */
+    public void withRuntimeReads(RuntimeReadTracker tracker) {
+        activeRuntimeReads.set(tracker);
+    }
+
+    public void clearRuntimeReads() {
+        activeRuntimeReads.remove();
+    }
+
+    public RuntimeReadTracker runtimeReads() {
+        return activeRuntimeReads.get();
+    }
+
+    public void recordRuntimeReads(String toolName, String resultText) {
+        RuntimeReadTracker tracker = activeRuntimeReads.get();
+        if (tracker != null) {
+            tracker.recordFromResultText(toolName, resultText);
+        }
     }
 
     public record ParsedToolCall(String toolName, Map<String, Object> args, String fingerprint) {
@@ -169,6 +207,34 @@ public class InvestigationToolbox {
                         .additionalProperties(false)
                         .build())
                 .build());
+        if (runtimeEvidenceService != null) {
+            specs.add(ToolSpecification.builder()
+                    .name(QUERY_LOGS_BY_TRACE)
+                    .description("只读查询运行时日志证据库（runtime_log_entry），按 TraceId/时间窗/服务名/级别过滤；不直连业务库、不执行任意查询。返回 source=runtime_log_entry、queriedAt、truncated 与 items（含 logId），报告引用运行时日志必须填写实际返回的 logId。")
+                    .parameters(JsonObjectSchema.builder()
+                            .addStringProperty("traceId", "必填，日志 TraceId，1-128 字符")
+                            .addStringProperty("serviceName", "可选，服务名")
+                            .addEnumProperty("level", List.of("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"), "可选，日志级别")
+                            .addStringProperty("from", "可选，起始时间 yyyy-MM-dd'T'HH:mm:ss.SSS")
+                            .addStringProperty("to", "可选，结束时间 yyyy-MM-dd'T'HH:mm:ss.SSS")
+                            .addIntegerProperty("limit", "1-100，默认 50")
+                            .required("traceId")
+                            .additionalProperties(false)
+                            .build())
+                    .build());
+            specs.add(ToolSpecification.builder()
+                    .name(QUERY_BUSINESS_RECORD)
+                    .description("只读查询运行时业务记录证据库（runtime_business_record），仅支持 ORDER/PAYMENT/NOTIFY_RECORD/LEDGER_ENTRY 白名单类型（recordType 可选，省略时不限类型）；recordKey 与 traceId 至少提供一个：只给 traceId 时返回该链路全部业务记录及真实 id/recordKey，推荐先用 traceId 查询拿到真实 recordKey 与 id 再精确引用。不直连业务库、不执行 SQL。返回 source=runtime_business_record、queriedAt 与 items（含 id/recordKey/dataJson），报告引用业务记录必须填写实际返回的 id 与 recordKey。")
+                    .parameters(JsonObjectSchema.builder()
+                            .addEnumProperty("recordType", List.of("ORDER", "PAYMENT", "NOTIFY_RECORD", "LEDGER_ENTRY"), "可选，业务记录类型白名单")
+                            .addStringProperty("recordKey", "可选（与 traceId 至少提供一个），精确记录键，1-128 字符")
+                            .addStringProperty("serviceName", "可选，服务名")
+                            .addStringProperty("traceId", "可选（与 recordKey 至少提供一个），TraceId")
+                            .addIntegerProperty("limit", "可选，返回条数上限 1-100，默认 50")
+                            .additionalProperties(false)
+                            .build())
+                    .build());
+        }
         return specs;
     }
 
@@ -181,8 +247,8 @@ public class InvestigationToolbox {
             throw new ToolCallException("UNKNOWN_TOOL", "工具名不能为空，可用工具：" + String.join("/", toolNames()));
         }
         String name = toolName.trim();
-        if (!toolNames().contains(name)) {
-            throw new ToolCallException("UNKNOWN_TOOL", "未知工具：" + name + "，可用工具：" + String.join("/", toolNames()));
+        if (!activeToolNames().contains(name)) {
+            throw new ToolCallException("UNKNOWN_TOOL", "未知工具：" + name + "，可用工具：" + String.join("/", activeToolNames()));
         }
         JsonNode root;
         try {
@@ -201,6 +267,8 @@ public class InvestigationToolbox {
             case GET_CALLERS, GET_CALLEES -> parseCallEdges(root);
             case GET_SOURCE -> parseGetSource(root);
             case LIST_FILES -> parseListFiles(root);
+            case QUERY_LOGS_BY_TRACE -> parseQueryLogsByTrace(root);
+            case QUERY_BUSINESS_RECORD -> parseQueryBusinessRecord(root);
             default -> throw new ToolCallException("UNKNOWN_TOOL", "未知工具：" + name);
         };
         return new ParsedToolCall(name, args, fingerprint(name, args));
@@ -208,6 +276,9 @@ public class InvestigationToolbox {
 
     public ToolResult execute(Long snapshotId, ParsedToolCall call) {
         try {
+            if (QUERY_LOGS_BY_TRACE.equals(call.toolName()) || QUERY_BUSINESS_RECORD.equals(call.toolName())) {
+                return executeRuntimeTool(call);
+            }
             IndexJob job = indexJobService.requireLatestSuccessJob(snapshotId);
             return switch (call.toolName()) {
                 case FIND_DEFINITIONS -> executeFindDefinitions(snapshotId, call.args());
@@ -227,9 +298,96 @@ public class InvestigationToolbox {
         }
     }
 
+    private ToolResult executeRuntimeTool(ParsedToolCall call) {
+        if (runtimeEvidenceService == null) {
+            return errorResult("UNKNOWN_TOOL", "运行时证据工具未启用");
+        }
+        String json = QUERY_LOGS_BY_TRACE.equals(call.toolName())
+                ? runtimeEvidenceService.toolQueryLogs(call.args())
+                : runtimeEvidenceService.toolQueryBusinessRecord(call.args());
+        recordRuntimeReads(call.toolName(), json);
+        return new ToolResult(json, List.of(), "OK");
+    }
+
     public static List<String> toolNames() {
         return List.of(FIND_DEFINITIONS, SEARCH_KEYWORD, SEARCH_CODE_CONTENT, GET_CALLERS, GET_CALLEES,
                 GET_SOURCE, LIST_FILES);
+    }
+
+    public List<String> activeToolNames() {
+        return runtimeEvidenceService == null ? toolNames()
+                : List.of(FIND_DEFINITIONS, SEARCH_KEYWORD, SEARCH_CODE_CONTENT, GET_CALLERS, GET_CALLEES,
+                        GET_SOURCE, LIST_FILES, QUERY_LOGS_BY_TRACE, QUERY_BUSINESS_RECORD);
+    }
+
+    private Map<String, Object> parseQueryLogsByTrace(JsonNode root) {
+        rejectUnknownKeys(root, Set.of("traceId", "serviceName", "level", "from", "to", "limit"));
+        String traceId = requiredString(root, "traceId").trim();
+        if (traceId.isEmpty() || traceId.length() > 128) {
+            throw new ToolCallException("INVALID_PARAMETER", "参数 traceId 长度必须在 1-128 之间");
+        }
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("traceId", traceId);
+        putOptionalString(args, root, "serviceName", 100);
+        putOptionalString(args, root, "level", 16);
+        putOptionalString(args, root, "from", 40);
+        putOptionalString(args, root, "to", 40);
+        Integer limit = optionalInteger(root, "limit");
+        if (limit != null) {
+            if (limit < 1 || limit > RuntimeEvidenceService.MAX_TOOL_LIMIT) {
+                throw new ToolCallException("INVALID_PARAMETER",
+                        "参数 limit 必须在 1-" + RuntimeEvidenceService.MAX_TOOL_LIMIT + " 之间");
+            }
+            args.put("limit", limit);
+        }
+        return args;
+    }
+
+    private Map<String, Object> parseQueryBusinessRecord(JsonNode root) {
+        rejectUnknownKeys(root, Set.of("recordType", "recordKey", "serviceName", "traceId", "limit"));
+        Map<String, Object> args = new LinkedHashMap<>();
+        String recordType = optionalString(root, "recordType");
+        if (recordType != null && !recordType.isBlank()) {
+            String normalized = recordType.trim().toUpperCase(Locale.ROOT);
+            if (!RuntimeEvidenceService.RECORD_TYPES.contains(normalized)) {
+                throw new ToolCallException("RUNTIME_QUERY_NOT_ALLOWED",
+                        "recordType 不在白名单中：" + String.join("/", RuntimeEvidenceService.RECORD_TYPES));
+            }
+            args.put("recordType", normalized);
+        }
+        String recordKey = optionalString(root, "recordKey");
+        if (recordKey != null && !recordKey.isBlank()) {
+            String trimmedKey = recordKey.trim();
+            if (trimmedKey.length() > 128) {
+                throw new ToolCallException("INVALID_PARAMETER", "参数 recordKey 长度必须在 1-128 之间");
+            }
+            args.put("recordKey", trimmedKey);
+        }
+        putOptionalString(args, root, "serviceName", 100);
+        putOptionalString(args, root, "traceId", 128);
+        if (!args.containsKey("recordKey") && !args.containsKey("traceId")) {
+            throw new ToolCallException("INVALID_PARAMETER", "参数 traceId 与 recordKey 至少提供一个");
+        }
+        Integer limit = optionalInteger(root, "limit");
+        if (limit != null) {
+            if (limit < 1 || limit > RuntimeEvidenceService.MAX_TOOL_LIMIT) {
+                throw new ToolCallException("INVALID_PARAMETER",
+                        "参数 limit 必须在 1-" + RuntimeEvidenceService.MAX_TOOL_LIMIT + " 之间");
+            }
+            args.put("limit", limit);
+        }
+        return args;
+    }
+
+    private static void putOptionalString(Map<String, Object> args, JsonNode root, String field, int max) {
+        String value = optionalString(root, field);
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        if (value.trim().length() > max) {
+            throw new ToolCallException("INVALID_PARAMETER", "参数 " + field + " 超过 " + max + " 字符");
+        }
+        args.put(field, value.trim());
     }
 
     private Map<String, Object> parseFindDefinitions(JsonNode root) {

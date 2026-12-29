@@ -658,6 +658,8 @@
         :highlight-line="sourceHighlightLine"
       />
     </el-drawer>
+
+    <RuntimeEvidencePanel v-if="taskDetail" :task-id="taskDetail.id" />
   </div>
 </template>
 
@@ -694,6 +696,7 @@ import { errorText, formatDuration, statusType } from '../utils/format'
 import { patchStatusTag, sandboxStatusTag } from '../utils/patchReview'
 import SourceViewer from '../components/SourceViewer.vue'
 import TestQualityPanel from '../components/TestQualityPanel.vue'
+import RuntimeEvidencePanel from '../components/RuntimeEvidencePanel.vue'
 
 const route = useRoute()
 const router = useRouter()

@@ -646,3 +646,62 @@ CREATE TABLE IF NOT EXISTS event_ingest (
     KEY idx_event_ingest_fingerprint (error_fingerprint),
     KEY idx_event_ingest_status_retry (status, retry_count, id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS runtime_log_entry (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    log_id VARCHAR(128) NOT NULL,
+    service_name VARCHAR(100) NOT NULL,
+    trace_id VARCHAR(128) NULL,
+    level VARCHAR(16) NOT NULL,
+    event_name VARCHAR(100) NULL,
+    message MEDIUMTEXT NOT NULL,
+    occurred_at DATETIME NULL,
+    received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    source VARCHAR(16) NOT NULL DEFAULT 'UPLOAD',
+    payload_hash CHAR(64) NOT NULL,
+    redaction_applied TINYINT(1) NOT NULL DEFAULT 0,
+    retention_until DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_runtime_log_id (log_id),
+    KEY idx_runtime_log_trace (trace_id, occurred_at),
+    KEY idx_runtime_log_service_time (service_name, occurred_at),
+    KEY idx_runtime_log_level_time (service_name, level, occurred_at),
+    KEY idx_runtime_log_retention (retention_until)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS runtime_business_record (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    service_name VARCHAR(100) NOT NULL,
+    record_type VARCHAR(32) NOT NULL,
+    record_key VARCHAR(128) NOT NULL,
+    trace_id VARCHAR(128) NULL,
+    occurred_at DATETIME NULL,
+    captured_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_json MEDIUMTEXT NOT NULL,
+    redaction_applied TINYINT(1) NOT NULL DEFAULT 0,
+    payload_hash CHAR(64) NOT NULL,
+    retention_until DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_runtime_business_key (service_name, record_type, record_key, payload_hash),
+    KEY idx_runtime_business_trace (service_name, trace_id),
+    KEY idx_runtime_business_type_key (service_name, record_type, record_key),
+    KEY idx_runtime_business_retention (retention_until)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS runtime_evidence_citation (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    task_id BIGINT NOT NULL,
+    citation_type VARCHAR(24) NOT NULL,
+    source_id VARCHAR(128) NOT NULL,
+    trace_id VARCHAR(128) NULL,
+    record_key VARCHAR(128) NULL,
+    note VARCHAR(1000) NULL,
+    queried_at DATETIME NOT NULL,
+    verified_at DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    reject_reason VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_runtime_citation_task (task_id, status),
+    KEY idx_runtime_citation_source (citation_type, source_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

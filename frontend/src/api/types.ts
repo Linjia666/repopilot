@@ -1035,3 +1035,55 @@ export interface EventServiceMappingPayload {
   snapshotId?: number | null
   operator: string
 }
+
+export interface RuntimeEvidenceCitationView {
+  id: number
+  taskId: number
+  citationType: 'LOG' | 'BUSINESS_RECORD'
+  sourceId: string
+  traceId: string | null
+  recordKey: string | null
+  note: string | null
+  queriedAt: string
+  verifiedAt: string
+  status: 'ACCEPTED' | 'REJECTED'
+  rejectReason: string | null
+}
+
+export interface RuntimeLogView {
+  logId: string
+  serviceName: string
+  traceId: string | null
+  level: string
+  eventName: string | null
+  message: string
+  occurredAt: string | null
+  receivedAt: string | null
+  source: string
+  redactionApplied: boolean
+  queriedAt: string
+}
+
+export interface RuntimeBusinessRecordView {
+  id: number
+  serviceName: string
+  recordType: string
+  recordKey: string
+  traceId: string | null
+  occurredAt: string | null
+  capturedAt: string
+  dataJson: string
+  redactionApplied: boolean
+  queriedAt: string
+}
+
+export interface RuntimeEvidenceBundleView {
+  taskId: number | null
+  ticketId: number | null
+  traceId: string | null
+  accepted: RuntimeEvidenceCitationView[]
+  rejected: RuntimeEvidenceCitationView[]
+  logs: RuntimeLogView[]
+  records: RuntimeBusinessRecordView[]
+  queriedAt: string
+}

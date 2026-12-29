@@ -89,7 +89,9 @@ public class TicketWorkflowService {
                         "工单当前已有进行中的调查任务，不能重复启动");
             }
             RepositorySnapshot snapshot = requireTicketSnapshot(ticket);
-            String question = buildQuestion(ticket, snapshot, null);
+            String runtimeHint = ticket.getTraceId() == null || ticket.getTraceId().isBlank() ? null
+                    : "先用 query_logs_by_trace 查本工单 TraceId 的运行时日志，再用 query_business_record 直接传同一 traceId 取同链路 NOTIFY_RECORD/LEDGER_ENTRY（不要猜 recordKey），并在报告 runtimeEvidence 引用真实查到的 logId/记录 id 与 recordKey，说明代码为什么错以及线上实际发生了什么。";
+            String question = buildQuestion(ticket, snapshot, runtimeHint);
             InvestigationTaskView task = investigationService.startInvestigation(
                     new CreateInvestigationRequest(snapshot.getId(), question));
             boolean startFailed = "FAILED".equals(task.status());

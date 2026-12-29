@@ -3,8 +3,16 @@ package com.lin.repopilot.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lin.repopilot.common.BizException;
+import com.lin.repopilot.mapper.BugTicketMapper;
 import com.lin.repopilot.mapper.CallEdgeMapper;
 import com.lin.repopilot.mapper.IndexedFileMapper;
+import com.lin.repopilot.mapper.RuntimeEvidenceCitationMapper;
+import com.lin.repopilot.mapper.TicketInvestigationMapper;
+import com.lin.repopilot.model.entity.BugTicket;
+import com.lin.repopilot.model.entity.RuntimeBusinessRecord;
+import com.lin.repopilot.model.entity.RuntimeEvidenceCitation;
+import com.lin.repopilot.model.entity.RuntimeLogEntry;
+import java.time.LocalDateTime;
 import com.lin.repopilot.model.dto.CallEdgeLineView;
 import com.lin.repopilot.model.dto.EvidenceSummary;
 import com.lin.repopilot.model.dto.InvestigationReport;
@@ -20,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -42,17 +51,38 @@ public class InvestigationReportValidator {
     private static final int MAX_SHORT_TEXT = 1000;
     private static final int MAX_LIST_ITEMS = 20;
 
+    private static final Set<String> RUNTIME_KINDS = Set.of("LOG", "BUSINESS_RECORD");
+    private static final int MAX_RUNTIME_CITATIONS = 12;
+
     private final ObjectMapper objectMapper;
     private final IndexedFileMapper indexedFileMapper;
     private final CallEdgeMapper callEdgeMapper;
     private final SourceService sourceService;
+    private final RuntimeEvidenceService runtimeEvidenceService;
+    private final RuntimeEvidenceCitationMapper citationMapper;
+    private final TicketInvestigationMapper ticketInvestigationMapper;
+    private final BugTicketMapper bugTicketMapper;
 
     public InvestigationReportValidator(ObjectMapper objectMapper, IndexedFileMapper indexedFileMapper,
                                         CallEdgeMapper callEdgeMapper, SourceService sourceService) {
+        this(objectMapper, indexedFileMapper, callEdgeMapper, sourceService, null, null, null, null);
+    }
+
+    @Autowired
+    public InvestigationReportValidator(ObjectMapper objectMapper, IndexedFileMapper indexedFileMapper,
+                                        CallEdgeMapper callEdgeMapper, SourceService sourceService,
+                                        RuntimeEvidenceService runtimeEvidenceService,
+                                        RuntimeEvidenceCitationMapper citationMapper,
+                                        TicketInvestigationMapper ticketInvestigationMapper,
+                                        BugTicketMapper bugTicketMapper) {
         this.objectMapper = objectMapper;
         this.indexedFileMapper = indexedFileMapper;
         this.callEdgeMapper = callEdgeMapper;
         this.sourceService = sourceService;
+        this.runtimeEvidenceService = runtimeEvidenceService;
+        this.citationMapper = citationMapper;
+        this.ticketInvestigationMapper = ticketInvestigationMapper;
+        this.bugTicketMapper = bugTicketMapper;
     }
 
     public record ValidationOutcome(boolean valid, String errorMessage, InvestigationReport report) {
@@ -75,6 +105,16 @@ public class InvestigationReportValidator {
      */
     public ValidationOutcome validate(String rawText, Long snapshotId, Long jobId, int maxEvidenceItems,
                                       SourceReadTracker reads) {
+        return validate(rawText, snapshotId, jobId, maxEvidenceItems, reads, null, null);
+    }
+
+    /**
+     * Extended validation with Phase 14 runtime evidence. The InvestigationReport record is
+     * intentionally unchanged for backward compatibility; runtime citations are persisted in
+     * runtime_evidence_citation and exposed through the runtime evidence API.
+     */
+    public ValidationOutcome validate(String rawText, Long snapshotId, Long jobId, int maxEvidenceItems,
+                                      SourceReadTracker reads, RuntimeReadTracker runtimeReads, Long taskId) {
         JsonNode root;
         try {
             root = parseJsonObject(rawText);
@@ -85,6 +125,7 @@ public class InvestigationReportValidator {
         String problemRestatement;
         List<RootCauseHypothesis> hypotheses;
         List<RawEvidence> rawEvidence;
+        List<RawRuntimeEvidence> rawRuntimeEvidence;
         String impactScope;
         List<String> fixSuggestions;
         String confidence;
@@ -93,6 +134,7 @@ public class InvestigationReportValidator {
             problemRestatement = requiredText(root, "problemRestatement", MAX_TEXT);
             hypotheses = parseHypotheses(root.get("rootCauseHypotheses"));
             rawEvidence = parseEvidence(root.get("evidence"));
+            rawRuntimeEvidence = parseRuntimeEvidence(root.get("runtimeEvidence"));
             impactScope = requiredText(root, "impactScope", MAX_TEXT);
             fixSuggestions = parseStringList(root.get("fixSuggestions"), "fixSuggestions", true);
             confidence = parseConfidence(root.get("confidence"), "confidence");
@@ -129,14 +171,55 @@ public class InvestigationReportValidator {
             warnings.add("证据条数超过上限 " + limit + "，超出部分已移入 rejectedEvidence");
         }
 
+        int runtimeAccepted = 0;
+        int runtimeRejected = 0;
+        if (!rawRuntimeEvidence.isEmpty()) {
+            if (runtimeEvidenceService == null || citationMapper == null) {
+                for (RawRuntimeEvidence raw : rawRuntimeEvidence) {
+                    persistCitation(taskId, raw, "REJECTED", "运行时证据通道未启用", warnings);
+                    runtimeRejected++;
+                }
+            } else {
+                String ticketTraceId = resolveTicketTraceId(taskId);
+                for (int i = 0; i < rawRuntimeEvidence.size(); i++) {
+                    RawRuntimeEvidence raw = rawRuntimeEvidence.get(i);
+                    if (i >= MAX_RUNTIME_CITATIONS) {
+                        persistCitation(taskId, raw, "REJECTED", "运行时证据条数超过上限 " + MAX_RUNTIME_CITATIONS,
+                                warnings);
+                        runtimeRejected++;
+                        continue;
+                    }
+                    List<String> reasons = validateRuntimeEvidence(raw, runtimeReads, ticketTraceId);
+                    if (reasons.isEmpty()) {
+                        persistCitation(taskId, raw, "ACCEPTED", null, warnings);
+                        runtimeAccepted++;
+                    } else {
+                        String reason = String.join("；", reasons);
+                        persistCitation(taskId, raw, "REJECTED", reason, warnings);
+                        runtimeRejected++;
+                    }
+                }
+            }
+            if (runtimeAccepted + runtimeRejected > 0) {
+                warnings.add("运行时证据：有效 " + runtimeAccepted + " 条，拒绝 " + runtimeRejected + " 条");
+            }
+        }
+
         boolean confidenceAdjusted = false;
-        if (accepted.isEmpty()) {
+        if (accepted.isEmpty() && runtimeAccepted == 0) {
             confidence = "LOW";
             confidenceAdjusted = true;
             hypotheses = mapHypotheses(hypotheses, "LOW");
             warnings.add("所有证据校验未通过（或无证据），置信度已降为 LOW");
-        } else if (codeEvidenceCount == 0) {
-            warnings.add("所有有效证据引用的行均为注释或空行，缺少可执行代码证据，置信度上限为 MEDIUM");
+        } else if (codeEvidenceCount == 0 && !accepted.isEmpty()) {
+            warnings.add("所有有效代码证据引用的行均为注释或空行，缺少可执行代码证据，置信度上限为 MEDIUM");
+            if ("HIGH".equals(confidence)) {
+                confidence = "MEDIUM";
+                confidenceAdjusted = true;
+                hypotheses = mapHypotheses(hypotheses, "MEDIUM");
+            }
+        } else if (accepted.isEmpty()) {
+            warnings.add("仅有运行时证据、无有效可执行代码证据，置信度上限为 MEDIUM（HIGH 仍需代码证据）");
             if ("HIGH".equals(confidence)) {
                 confidence = "MEDIUM";
                 confidenceAdjusted = true;
@@ -160,6 +243,149 @@ public class InvestigationReportValidator {
 
     private record ItemResult(ReportEvidenceItem item, RejectedEvidenceItem rejected, boolean unresolved,
                               boolean commentOnly) {
+    }
+
+    private record RawRuntimeEvidence(String kind, String sourceId, String traceId, String recordKey, String note) {
+    }
+
+    private List<RawRuntimeEvidence> parseRuntimeEvidence(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        if (!node.isArray()) {
+            throw new ReportFormatException("runtimeEvidence 必须是数组");
+        }
+        List<RawRuntimeEvidence> list = new ArrayList<>();
+        for (int i = 0; i < node.size(); i++) {
+            JsonNode item = node.get(i);
+            String prefix = "runtimeEvidence[" + i + "]";
+            if (item == null || !item.isObject()) {
+                throw new ReportFormatException(prefix + " 必须是对象");
+            }
+            String kind = textField(item, "kind", prefix + ".kind").trim().toUpperCase(Locale.ROOT);
+            if (!RUNTIME_KINDS.contains(kind)) {
+                throw new ReportFormatException(prefix + ".kind 只能是 LOG 或 BUSINESS_RECORD");
+            }
+            String sourceId = textField(item, "sourceId", prefix + ".sourceId").trim();
+            if (sourceId.isEmpty() || sourceId.length() > 128) {
+                throw new ReportFormatException(prefix + ".sourceId 不能为空且不超过 128 字符");
+            }
+            String traceId = optionalTextField(item, "traceId", prefix + ".traceId");
+            String recordKey = optionalTextField(item, "recordKey", prefix + ".recordKey");
+            String note = textField(item, "note", prefix + ".note").trim();
+            if (note.isEmpty()) {
+                throw new ReportFormatException(prefix + ".note 不能为空");
+            }
+            if (note.length() > MAX_SHORT_TEXT) {
+                note = note.substring(0, MAX_SHORT_TEXT);
+            }
+            list.add(new RawRuntimeEvidence(kind, sourceId,
+                    traceId == null || traceId.isBlank() ? null : traceId.trim(),
+                    recordKey == null || recordKey.isBlank() ? null : recordKey.trim(), note));
+        }
+        return list;
+    }
+
+    private List<String> validateRuntimeEvidence(RawRuntimeEvidence raw, RuntimeReadTracker runtimeReads,
+                                                 String ticketTraceId) {
+        List<String> reasons = new ArrayList<>();
+        if (runtimeReads == null) {
+            reasons.add("本任务未查询运行时证据，不得直接引用");
+            return reasons;
+        }
+        String actualTraceId;
+        String actualRecordKey;
+        String queriedAt;
+        if ("LOG".equals(raw.kind())) {
+            if (!runtimeReads.coversLog(raw.sourceId())) {
+                reasons.add("未实际查询：该 logId 不在本任务工具实际返回结果中");
+            }
+            RuntimeLogEntry entry = runtimeEvidenceService.findLogByLogId(raw.sourceId());
+            if (entry == null) {
+                reasons.add("运行时日志在证据库中不存在");
+                return reasons;
+            }
+            actualTraceId = entry.getTraceId();
+            actualRecordKey = null;
+            queriedAt = entry.getReceivedAt() == null ? null : entry.getReceivedAt().toString();
+        } else {
+            Long recordId = parseLongOrNull(raw.sourceId());
+            if (recordId == null || !runtimeReads.coversRecord(raw.sourceId())) {
+                reasons.add("未实际查询：该业务记录 id 不在本任务工具实际返回结果中");
+            }
+            RuntimeBusinessRecord record = runtimeEvidenceService.findRecordById(recordId);
+            if (record == null) {
+                reasons.add("运行时业务记录在证据库中不存在");
+                return reasons;
+            }
+            actualTraceId = record.getTraceId();
+            actualRecordKey = record.getRecordKey();
+            queriedAt = record.getCapturedAt() == null ? null : record.getCapturedAt().toString();
+        }
+        if (raw.traceId() != null && actualTraceId != null && !raw.traceId().equals(actualTraceId)) {
+            reasons.add("TraceId 与实际运行时记录不一致（实际=" + actualTraceId + "）");
+        }
+        String effectiveTraceId = raw.traceId() != null ? raw.traceId() : actualTraceId;
+        if (ticketTraceId != null && !ticketTraceId.isBlank()
+                && effectiveTraceId != null && !ticketTraceId.equals(effectiveTraceId)
+                && !raw.note().contains("跨链路")) {
+            reasons.add("TraceId 与来源工单链路不一致，且未在 note 中标注跨链路");
+        }
+        if ("BUSINESS_RECORD".equals(raw.kind()) && raw.recordKey() != null
+                && actualRecordKey != null && !raw.recordKey().equals(actualRecordKey)) {
+            reasons.add("recordKey 与实际运行时记录不一致（实际=" + actualRecordKey + "）");
+        }
+        if (reasons.isEmpty() && queriedAt == null) {
+            reasons.add("运行时记录缺少可追溯查询时间");
+        }
+        return reasons;
+    }
+
+    private void persistCitation(Long taskId, RawRuntimeEvidence raw, String status, String rejectReason,
+                                 List<String> warnings) {
+        if (taskId == null || citationMapper == null) {
+            return;
+        }
+        try {
+            RuntimeEvidenceCitation citation = new RuntimeEvidenceCitation();
+            citation.setTaskId(taskId);
+            citation.setCitationType(raw.kind());
+            citation.setSourceId(raw.sourceId());
+            citation.setTraceId(raw.traceId());
+            citation.setRecordKey(raw.recordKey());
+            citation.setNote(raw.note());
+            citation.setQueriedAt(LocalDateTime.now());
+            citation.setVerifiedAt(LocalDateTime.now());
+            citation.setStatus(status);
+            citation.setRejectReason(rejectReason == null ? null : clip(rejectReason, 500));
+            citationMapper.insert(citation);
+        } catch (RuntimeException e) {
+            warnings.add("运行时证据引用留痕失败：" + e.getClass().getSimpleName());
+        }
+    }
+
+    private String resolveTicketTraceId(Long taskId) {
+        if (taskId == null || ticketInvestigationMapper == null || bugTicketMapper == null) {
+            return null;
+        }
+        Long ticketId = ticketInvestigationMapper.findTicketIdByTaskId(taskId);
+        if (ticketId == null) {
+            return null;
+        }
+        BugTicket ticket = bugTicketMapper.findById(ticketId);
+        return ticket == null ? null : ticket.getTraceId();
+    }
+
+    private static Long parseLongOrNull(String raw) {
+        try {
+            return raw == null ? null : Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String clip(String text, int max) {
+        return text.length() > max ? text.substring(0, max) : text;
     }
 
     private static List<RootCauseHypothesis> mapHypotheses(List<RootCauseHypothesis> hypotheses, String confidence) {

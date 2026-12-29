@@ -985,6 +985,8 @@
         <el-button type="success" :loading="patchReviewBusy" @click="submitDelivery">确认交付</el-button>
       </template>
     </el-dialog>
+
+    <RuntimeEvidencePanel v-if="ticket" :ticket-id="ticketId" />
   </div>
 </template>
 
@@ -1055,6 +1057,7 @@ import {
 import { bugTypeLabel, bugTypeOptions, priorityOptions, ticketStatusType } from '../utils/ticket'
 import TestQualityPanel from '../components/TestQualityPanel.vue'
 import SimilarKnowledgePanel from '../components/SimilarKnowledgePanel.vue'
+import RuntimeEvidencePanel from '../components/RuntimeEvidencePanel.vue'
 
 const route = useRoute()
 const router = useRouter()

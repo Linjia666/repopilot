@@ -27,6 +27,9 @@ public interface TicketInvestigationMapper {
     @Select("SELECT COUNT(*) FROM ticket_investigation WHERE ticket_id = #{ticketId}")
     int countByTicketId(@Param("ticketId") Long ticketId);
 
+    @Select("SELECT ticket_id FROM ticket_investigation WHERE investigation_task_id = #{taskId} ORDER BY id ASC LIMIT 1")
+    Long findTicketIdByTaskId(@Param("taskId") Long taskId);
+
     @Select("SELECT ti.id AS id, ti.ticket_id AS ticketId, ti.investigation_task_id AS investigationTaskId, "
             + "ti.relation_type AS relationType, ti.created_by AS createdBy, ti.created_at AS createdAt, "
             + "t.status AS taskStatus, t.question AS question, t.error_code AS errorCode, "
