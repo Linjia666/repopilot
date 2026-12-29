@@ -4,7 +4,7 @@ AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」�
 
 ## 目标架构（规划蓝图，不代表当前已全部实现）
 
-> **目标架构，不代表当前已全部实现。** 下表区分「已实现（第 0–14 期）」与「后续规划（第 15–16 期）」，规划模块本期均未实现、无表、无 API、无前端入口。第 14 期已实现运行时证据接入/查询/校验/前端分区；修复切片后正式 `glm-4-flash` 调查 #59 已形成「代码证据 + 运行时日志」双证据（`accepted=1/rejected=0`），业务记录工具已按 traceId 返回真实 recordKey 但报告未引用业务记录（详见验收文档）。
+> **目标架构，不代表当前已全部实现。** 下表区分「已实现（第 0–15 期）」与「后续规划（第 16 期）」，规划模块本期均未实现、无表、无 API、无前端入口。第 14 期已实现运行时证据接入/查询/校验/前端分区；修复切片后正式 `glm-4-flash` 调查 #59 已形成「代码证据 + 运行时日志」双证据（`accepted=1/rejected=0`），业务记录工具已按 traceId 返回真实 recordKey 但报告未引用业务记录（详见验收文档）。第 15 期已实现补丁自动修复闭环（最多 3 轮，失败反馈重生成，不自动推进 G2/G3、不回写业务仓库）；实机工单 #23 首版及 3 轮修复均 `COMPILE_FAILED`，最终 `EXHAUSTED`（模型修复成功率 0/3 轮），如实记录（详见验收文档）。
 
 **闭环愿景**：业务系统异常 → 事件接入 → 运行时证据 → Agent 调查 → 代码修复 → 人工审核 → 交付与生产恢复 → 知识沉淀。
 
@@ -17,7 +17,7 @@ AI 代码缺陷诊断 Agent。阶段 0 实现「仓库接入与安全基线」�
 | 真实可运行的支付业务示例 | **12（本期）** | **已实现** | 独立夹具仓库 HTTP 可运行、订单/支付/回调/流水模型、故障版本与修复对照、TraceId 日志预留 |
 | 事件接入中心 | **13（本期）** | **已实现** | 进程注入共享密钥鉴权、脱敏落库、event_id 幂等、5 分钟指纹风暴合并、确定性零 LLM 自动建单、DB 有界重试与前端事件页 |
 | 运行时证据中心 | **14（本期）** | **已实现（LLM 代码+日志双证据已形成；业务记录未引用）** | 3 张新表、进程注入 token fail-closed、脱敏落库与 7 天保留、确定性 GET 白名单只读拉取、2 个运行时只读工具（`query_business_record` 支持仅按 traceId 返回真实 recordKey）、引用溯源校验与置信度上限、工单/调查运行时证据分区；修复切片后正式调查 #59（`glm-4-flash`）已调用两个运行时工具并形成代码+运行时日志双证据（`accepted=1/rejected=0`），业务记录 0 引用 |
-| Patch 修复闭环 | 15 | **规划，未实现** | 预留：把已批准补丁自动回到业务仓库验证与回归（本期 G3 仅交付 `.patch`，不写目标仓库） |
+| Patch 自动修复闭环 | 15 | **已实现（实机 EXHAUSTED；模型修复成功率 0/3 轮）** | 补丁生成→沙箱验证→结构化失败反馈→最多 3 轮自动修复；轮次/预算确定性代码控制、方法存在性校验、小文件整文件上下文、工单详情修复轨迹；沙箱不可用 0 次 LLM 不降级、manual-* 拒绝、不改工单状态/不自动推进 G2/G3；**不把补丁回写业务仓库** |
 | PR / CI / 生产恢复 | 16 | **规划，未实现** | 预留：PR 创建、CI 状态回写与生产恢复确认（本期无 GitHub 写操作、无 PR、无生产变更） |
 
 ## 技术栈
@@ -68,20 +68,21 @@ RepoPilot/
 │  │                              ImpactInferenceService、ImpactInferenceWorker、
 │  │                              PatchReviewSupport、PatchReviewService、PatchDeliveryService、
 │  │                              SurefireFrameCodec、SurefireReportParser、TestQualityService、
-│  │                              KnowledgeKeywordExtractor、KnowledgeService
-│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule/ImpactAnalysis/ImpactItem/TicketPatchReview/TicketPatchDelivery/TestQualitySummary/TestCaseResult/KnowledgeEntry/KnowledgeRef；另扩展 PatchValidationMapper）
+│  │                              KnowledgeKeywordExtractor、KnowledgeService、
+│  │                              PatchRepairService、PatchRepairFeedbackBuilder、PatchSymbolValidator
+│  ├─ mapper/                     MyBatis 注解 Mapper（含 BusinessModule/BusinessAsset/BusinessCodeRef/TicketBusinessModule/ImpactAnalysis/ImpactItem/TicketPatchReview/TicketPatchDelivery/TestQualitySummary/TestCaseResult/KnowledgeEntry/KnowledgeRef/PatchRepairLoop/PatchRepairRound；另扩展 PatchValidationMapper）
 │  └─ model/                      entity / dto
 ├─ docker/sandbox/Dockerfile      沙箱镜像派生文件（maven:3.9-eclipse-temurin-17 + git，USER 1000:1000）
 ├─ src/test/java/                 单元测试（URL、路径、敏感规则、Git Tree 夹具、解析器、索引持久化、调查工具/校验/Worker/Service/LLM 客户端、Patch 生成/校验/diff/提示词、密钥扫描、沙箱命令/结果分类/验证服务、工单状态机/文本脱敏/服务/工作流/对账/Controller、业务模块服务/导入/工单关联审计/Controller、影响分析静态分析/编排/推断/Controller、补丁审核/交付服务与 Controller、Surefire 帧编解码与 XML 解析/测试质量服务与 Controller、知识关键词提取/知识服务/知识隔离/知识 Controller/G3 知识钩子）
 ├─ frontend/                      Vue3 + TS + Vite + Element Plus
 │  └─ src/
 │     ├─ views/                   RepoList / RepoDetail / SnapshotTree / SymbolSearch / Investigation / TicketList / TicketDetail / BusinessModuleList / BusinessModuleDetail / KnowledgeList / KnowledgeDetail
-│     ├─ components/              SourceViewer（纯文本源码查看器）、TestQualityPanel（测试质量共享面板）、SimilarKnowledgePanel（工单详情相似历史知识参考区）
-│     ├─ utils/                   ticket.ts / business.ts / impact.ts / patchReview.ts / testQuality.ts / knowledge.ts（枚举标签、推断状态与校验状态文案、diff 统计与审核结论标签、测试质量状态与对比标签、知识状态与匹配类型标签）
-│     └─ api/                     http / repositories / investigations / tickets / businessModules / impactAnalysis / patchReviews / testQuality / knowledge / types
+│     ├─ components/              SourceViewer（纯文本源码查看器）、TestQualityPanel（测试质量共享面板）、SimilarKnowledgePanel（工单详情相似历史知识参考区）、RuntimeEvidencePanel（运行时证据分区）、PatchRepairPanel（第 15 期修复轨迹）
+│     ├─ utils/                   ticket.ts / business.ts / impact.ts / patchReview.ts / testQuality.ts / knowledge.ts / patchRepair.ts（枚举标签、推断状态与校验状态文案、diff 统计与审核结论标签、测试质量状态与对比标签、知识状态与匹配类型标签、修复轨迹状态与来源标签）
+│     └─ api/                     http / repositories / investigations / tickets / businessModules / impactAnalysis / patchReviews / testQuality / knowledge / runtime / patchRepair / types
 ├─ docs/agents/                   setup 产出的协作文档
-├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md、phase9-patch-review-delivery.md、phase10-test-quality.md、phase11-knowledge.md、phase12-payment-example.md）
-├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）、第 8 期（29-32）、第 9 期（33-37）、第 10 期（38-42）、第 11 期（43-48）与第 12 期（49-54）截图
+├─ docs/evaluation/               各阶段验收/评测文档（含 phase7-business-context.md、phase8-impact-analysis.md、phase9-patch-review-delivery.md、phase10-test-quality.md、phase11-knowledge.md、phase12-payment-example.md、phase13-event-ingestion.md、phase14-runtime-evidence.md、phase15-patch-repair-loop.md）
+├─ docs/screenshots/              阶段 0（01-03）、阶段 1（04-09）、阶段 2（10-16）、第 4 期（17）、第 5 期（18-20）、第 6 期（21-23）、第 7 期（24-28）、第 8 期（29-32）、第 9 期（33-37）、第 10 期（38-42）、第 11 期（43-48）、第 12 期（49-54）、第 13 期（55-61）、第 14 期（62-82）与第 15 期（83-88）截图
 └─ workspace/                     运行时快照工作区（已 gitignore）
 ```
 
@@ -902,6 +903,35 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 - 夹具独立仓库 `target/scratch/phase6-payment-demo` 在 `85eab4e` 之上新增 1 commit `53b02b5`（不 amend，故障保留）：`RuntimeEvidenceReporter` 默认 OFF，`REPOPILOT_RUNTIME_ENABLED=true` 时上报日志/业务记录。实机 `tr-p14-live-002` / `O-1001`（余额 200、11 条日志、6 条记录、事件 #36 → 工单 #20）与 `tr-p14-live-003` / `O-1002`（余额 400、9 条日志、6 条记录、事件 #37 → 工单 #21）全链路通过。
 - 正式 `glm-4-flash` 调查 #56/#57 均 `CONCLUDED`，但未调用运行时工具、未形成 LLM 报告中的代码+运行时双证据；双轴评审定位为 `InvestigationWorker` 提示开关时序恒 false，已修复并加回归测试。修复后按用户批准破例追加 1 次调查（新 `notifyId=N-P14-1005` / `tr-p14-live-005` → 事件 #38 → 自动工单 #22 → 任务 #58）：`query_logs_by_trace` 成功返回 11 条日志，`query_business_record` 调用 3 次（1 次参数非法、2 次误用 eventId 作 `recordKey` 返回空），但最终报告未包含 `runtimeEvidence`，引用校验 `accepted=0/rejected=0`，双证据仍未形成。随后按批准实施修复切片（系统提示词最终输出 JSON 示例补 `runtimeEvidence` 字段；`query_business_record` 支持 `recordKey`/`recordType` 可选、仅传 `traceId` 返回该链路全部业务记录及真实 `recordKey`；新增 `RuntimeEvidenceFixSliceTest` 3 条），以新 `notifyId=N-P14-1006` / `tr-p14-live-006` → 事件 #39 → 自动工单 #23 复测 1 次（任务 #59，`glm-4-flash`，`CONCLUDED`，14 步 / 5 轮 / 4 次工具调用 / 27968ms）：`query_logs_by_trace` 返回 11 条日志，`query_business_record` 仅传 traceId 返回 6 条业务记录及真实 `recordKey`，最终报告 `runtimeEvidence` 含 1 条 `LOG`（`log-tr-p14-live-006-8-duplicate_credit_detected`），引用校验 `accepted=1/rejected=0`，**代码+运行时日志双证据已形成**，但业务记录引用 0 条；评审后两处文字调整（可选字段豁免、工单提示精简）未再调 LLM 复测。明示来源 manual 确定性校验 `P14CitationCheck.java` 已在真实证据库验证 2 条有效引用 `ACCEPTED`、2 条伪造引用 `REJECTED`、置信度 `HIGH→MEDIUM`，但**不冒充 LLM 产出**。
 
+## 补丁自动修复闭环（第 15 期）
+
+把「补丁生成 → Docker 沙箱验证 → 结构化失败反馈 → 有限轮次自动修复」串成闭环，解决免费模型补丁质量差、沙箱失败后无自动重试的问题。**边界**：仅新增 `patch_repair_loop` / `patch_repair_round` 两表（`CREATE TABLE IF NOT EXISTS`，未 ALTER 旧表）；循环自身只写这两张表（每轮新补丁/验证/测试质量行经既有生成、验证、测试质量服务写入既有表），不改工单状态与 `lock_version`、不写 `ticket_audit`、不调用 G2/G3；**不把补丁回写业务仓库、不建分支、不提 PR**；沙箱不可用直接停止（0 次 LLM 调用），绝不宿主机执行目标代码；manual-* 补丁拒绝进入自动修复；旧 556 测试零删改、全量 617 测试通过。验收细节与原始结果见 [`docs/evaluation/phase15-patch-repair-loop.md`](docs/evaluation/phase15-patch-repair-loop.md)。
+
+### 表、API 与编排
+
+- `patch_repair_loop`：`ticket_id`（唯一外键级联）、`investigation_task_id`、`initial_patch_suggestion_id/version`、`initial_validation_id`、`status`（`PENDING/RUNNING/PASSED/EXHAUSTED/FAILED`）、`max_rounds`、`rounds_used`、最终补丁/验证 id、`error_code/error_message`、时间戳；唯一键 `(ticket_id, investigation_task_id, initial_patch_suggestion_id)` 保证同一初始补丁只启动一次、重复 POST 幂等不重复烧额度。
+- `patch_repair_round`：`loop_id`（外键级联）、`ticket_id`、`investigation_task_id`、`round_no`、`status`（`PENDING/GENERATING/VALIDATING/PASSED/FAILED`）、`failure_stage`、源补丁/验证 id 与版本、`feedback_summary`、`feedback_json`、生成补丁 id/版本/`patch_model_name`、验证 id/状态/错误、`test_quality_summary_id`、`llm_call_count`、`error_code/error_message`、时间戳；唯一键 `(loop_id, round_no)`。
+- `POST /api/tickets/{id}/patch-repair`（202，异步启动；同初始补丁已有循环幂等返回；工单非 `FIXING`、manual、已 PASSED、运行中、不可修复或已 `EXHAUSTED` → `409 PATCH_REPAIR_NOT_ALLOWED`；客户端传 `maxRounds` 查询参数或非空请求体 → `400 INVALID_PARAMETER`）；`GET /api/tickets/{id}/patch-repair`（`PatchRepairTrajectoryView`：`canStart/startBlockReason/maxRounds/loop/rounds` 时间线）。轮次上限只由服务端配置决定。
+- 轮次上限 `AppProperties.Patch.maxAutoRepairRounds` 代码默认 **3**（校验 0–3，未改 `application.properties`），首版之外最多 3 轮（v1–v4）。可重试仅 `COMPILE_FAILED` / `TEST_FAILED`（沙箱）与 `NO_VALID_EDITS` / `PATCH_INVALID`（生成阶段）；`APPLY_FAILED/TIMEOUT/DEPENDENCY_UNAVAILABLE/SANDBOX_UNAVAILABLE/SANDBOX_ERROR/LLM_NOT_CONFIGURED/LLM_ERROR/PATCH_FAILED` 直接停止不耗 LLM。
+- 启动前与每轮生成前先做沙箱 preflight；不可用 → 循环 `FAILED / SANDBOX_UNAVAILABLE`、0 次 LLM 调用、不建轮次、不降级宿主机。每轮最多 2 次 `chat()`、循环总预算 `maxRounds × 2`，超限 `LLM_BUDGET_EXCEEDED`。重启时 `StartupRecovery` 将未完成循环/轮次标记 `FAILED / REPAIR_INTERRUPTED`（旧构造器兼容）。
+
+### 失败反馈、生成增强与符号校验
+
+- `PatchRepairFeedback`：编译错误（日志正则提取/去重/≤10 条）、失败用例（优先 `test_case_result`）、基线对比（无摘要或报告不可用时返回 `NOT_COMPARED` 对象且计数为 NULL，不伪造计数）、生成阶段被拦截编辑、有界日志摘录；全部经 `SecretScanner` 脱敏截断，脱敏异常时 fail-closed（丢弃原文返回固定占位符），作为不可信数据注入下一轮提示词；轮次/循环落库的异常消息同样先脱敏再截断。
+- `PatchPromptBuilder` 新重载（旧 3 参保留）：根因/代码证据/仅 `ACCEPTED` 运行时证据/失败反馈/上一轮 diff（运行时证据仅注入自动修复轮次，普通首版生成保持原提示不变）；约束只改证据涉及 Java 文件、每版 diff 独立应用到原始快照、禁止调用不存在的方法。证据文件 ≤200 行且 ≤12000 字符时提供整文件（解决任务 #59 报告证据落在 106–110 行、真实 bug 在 68–77 行的错位问题），仍受 32000 字符总预算约束。
+- `PatchSymbolValidator`：仅检查编辑新增调用（按出现次数做差集，同名方法新增调用也检查；每编辑 ≤30 个）；编辑内新增定义、`code_symbol` 同名 `METHOD/CONSTRUCTOR`、JRE 反射可解析（按调用名+接收者文本+参数个数匹配解析）、基线 `call_edge` 已存在同名 `callee_name` 任一命中即存在，否则拒绝该编辑；旧 6 参 `PatchEditValidator.validate` 保持兼容。
+- 前端 `PatchRepairPanel.vue` 挂在工单详情「补丁审核与交付」之后：轮次时间线、可展开失败反馈/diff/验证结论/测试质量、来源标签（`manual-*` 明示人工构造、模型显示 `模型生成 · glm-4-flash`）、运行中 2 秒轮询、空态/错误态/骨架屏；新增 `api/patchRepair.ts`、`utils/patchRepair.ts`、`types.ts`，不新增依赖，G2/G3 按钮逻辑不改。
+
+### 实机结果（如实，不美化）
+
+- 主链路复用调查任务 #59（代码+运行时日志双证据，调查 0 次新调用）与工单 #23（快照 #16 / commit `53b02b5` / 索引 #18）。G1 后工单 `FIXING / lock_version=3`；首版补丁 #17 v1（`glm-4-flash`，1 次 `chat()`）3 条编辑把 `void` 方法改成 `if (!...)`，沙箱验证 #23 `COMPILE_FAILED`（3 条编译错误）。
+- 自动修复 loop #1（3 轮上限，每轮 1 次 `chat()`，共 3 次）：v2（#18）/v3（#19）/v4（#20）分别经验证 #24/#25/#26 均 `COMPILE_FAILED`（模型持续在 `void` 方法前加 `!`；第 2 轮另有 1 条编辑因 `originalSnippet` 不匹配被拦截），最终 **`EXHAUSTED`**（`roundsUsed=3`，`REPAIR_ROUNDS_EXHAUSTED`）；测试质量三轮均 `NOT_AVAILABLE / NOT_EXECUTED`（编译未通过，未执行到测试，计数 NULL），**未取得 `PASSED` 或 `TEST_FAILED` 实机证据，`duplicateNotifyCreditsOnlyOnce` 本次未执行**。模型修复成功率 **0/3 轮（0/1 案例）**。工单仍 `FIXING / lock_version=3`，审计仍 4 行（循环未写审计），G2 `canApprove=false`（无豁免）、`canReject=true`，未自动批准/交付。
+- LLM 实际调用：首版 v1 1 次 + 修复 3 轮 ×1 次 = **4 次 `chat()`**（上限 8 次；仅 `glm-4-flash`，未调用 `glm-4-plus`）。未触发“首版直接 PASSED 后用既有工单 #3 补跑循环”的分支，未消耗额外 ≤6 次额度。
+- 负向实机：工单 #8（manual 补丁）→ `409 PATCH_REPAIR_NOT_ALLOWED`；loop #1 运行中重复 POST → 返回同一 loop（幂等）；以进程级 `REPOPILOT_SANDBOX_IMAGE=repopilot-sandbox-maven:missing-p15` 重启后端（Docker daemon 仍运行、未改配置文件）对工单 #3（v5 `COMPILE_FAILED`）启动修复 → loop #2 `FAILED / SANDBOX_UNAVAILABLE`、0 轮、**0 次 LLM**、无新补丁/验证、未宿主机执行。Docker daemon 停止分支由单测与 Phase 5 实机记录覆盖。
+- 自动化：评审修复前 `mvn test` 全量 **606/606**（`target/scratch/mvn-test-p15-final.log`）；code-review 双轴修复后全量 **617/617**（`Tests run: 617, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，未 `clean`、`-Xmx512m`，`target/scratch/mvn-test-p15-review-fix.log`；新增 11 条覆盖脱敏 fail-closed、`NOT_COMPARED` 回退、`VALIDATING` 状态写入、跨实例唯一键幂等、`maxRounds` 400 拒绝、同名调用符号校验与替换调用、普通首版不注入运行时证据、沙箱验证错误码/消息来源）；前端 `npm run build` 通过（`✓ 1694 modules transformed`、`✓ built in 15.99s`，`target/scratch/p15-frontend-build-review-fix.log`）；夹具未新增 commit（停在 `53b02b5`）。
+- 截图 83–88：修复就绪空态、运行中时间线、第 1 轮失败反馈展开、最终 `EXHAUSTED` 完整三轮（如实替换原计划 PASSED 截图）、工单 #3 沙箱不可用 0 LLM、面板级后端不可达错误。
+- 未实测：模型修复 `PASSED`、`TEST_FAILED` 路径、真实业务测试判定、生成阶段 `NO_VALID_EDITS/PATCH_INVALID` 实机触发、Docker daemon 停止实机、重启中断实机、1024/768 断点与读屏器、并发/多实例（详见验收文档 §13）。
+
 ## 数据库表（`repopilot`）
 
 - `repository`：唯一约束 `(owner, name)`
@@ -941,6 +971,8 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 - `runtime_log_entry`（第 14 期）：`log_id` 唯一、`service_name`、`trace_id`、`level`、`event_name`、`message`、`occurred_at/received_at`、`source`、`payload_hash`、`redaction_applied`、`retention_until`；索引 `(trace_id, occurred_at)`、`(service_name, occurred_at)`、`(service_name, level, occurred_at)`、`(retention_until)`
 - `runtime_business_record`（第 14 期）：`service_name`、`record_type`、`record_key`、`trace_id`、`occurred_at/captured_at`、`data_json`、`redaction_applied`、`payload_hash`、`retention_until`；唯一 `(service_name, record_type, record_key, payload_hash)`；索引 `(service_name, trace_id)`、`(service_name, record_type, record_key)`、`(retention_until)`
 - `runtime_evidence_citation`（第 14 期）：`task_id`、`citation_type`、`source_id`、`trace_id`、`record_key`、`note`、`queried_at/verified_at`、`status`（`ACCEPTED / REJECTED`）、`reject_reason`、`created_at`；索引 `(task_id, status)`、`(citation_type, source_id)`
+- `patch_repair_loop`（第 15 期）：`ticket_id`（唯一外键级联）、`investigation_task_id`、`initial_patch_suggestion_id/version`、`initial_validation_id`、`status`（`PENDING/RUNNING/PASSED/EXHAUSTED/FAILED`）、`max_rounds`、`rounds_used`、`final_patch_suggestion_id/version`、`final_validation_id`、`error_code`、`error_message`、时间戳；唯一 `(ticket_id, investigation_task_id, initial_patch_suggestion_id)`；索引 `(ticket_id, id)`、`(investigation_task_id, id)`、`(status)`
+- `patch_repair_round`（第 15 期）：`loop_id`（外键级联）、`ticket_id`、`investigation_task_id`、`round_no`、`status`（`PENDING/GENERATING/VALIDATING/PASSED/FAILED`）、`failure_stage`、`source_patch_suggestion_id/version`、`source_validation_id`、`feedback_summary`、`feedback_json`、`generated_patch_suggestion_id/version`、`patch_model_name`、`validation_id/status/error_code/error_message`、`test_quality_summary_id`、`llm_call_count`、`error_code/error_message`、时间戳；唯一 `(loop_id, round_no)`；索引 `(ticket_id, id)`、`(loop_id, round_no)`
 
 除 `parent_symbol_id`、`bug_ticket.repository_id`（`RESTRICT`，存在任意工单（含已逻辑删除）时禁止删除仓库）、`ticket_business_module.module_id`（`RESTRICT`，删除模块前需无未逻辑删除工单关联并清理仅属已逻辑删除工单的历史关联行）外，外键均为 `ON DELETE CASCADE`；`bug_ticket.snapshot_id` 为 `ON DELETE SET NULL`；`test_quality_summary.patch_validation_id` 与 `test_case_result.summary_id` 均为 `ON DELETE CASCADE`（`test_case_result.patch_validation_id` 无外键，仅作查询冗余列）；`knowledge_entry.source_ticket_id`/`repository_id` 与 `knowledge_ref.knowledge_id` 均为 `ON DELETE CASCADE`，`knowledge_entry.source_task_id` 与 `knowledge_ref.ref_id` 为普通列不建外键（旧表数据清理不会级联误删已发布知识）；`event_service_mapping.repository_id` 为 `ON DELETE RESTRICT`、`event_service_mapping.snapshot_id` 为 `ON DELETE SET NULL`，`event_ingest.ticket_id` 与 `primary_event_id` 为普通列不建外键（保留接入审计）；删除旧 `index_job` 会级联删除其全部子行（含 `secret_scan`/`secret_finding`）。
 
@@ -1016,6 +1048,8 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 | `GET /api/impact-analyses/{id}` | 按 id 查询影响分析（含条目列表）；不存在 `404 IMPACT_ANALYSIS_NOT_FOUND` |
 | `POST /api/impact-analyses/{id}/inference` `{operator}` | 请求可选 LLM 推断（默认 `glm-4-flash`）；`operator` 必填；分析不存在 `404`；已配置 `202`（`PENDING`，后台异步生成，重复请求在 `PENDING/GENERATING/READY` 幂等返回 `202` 不入队）；未配置 `BIGMODEL_API_KEY` 且状态非活动/就绪时 `200` 标记 `SKIPPED_NO_LLM`（不调用模型、不写推断项，静态事实不变） |
 | `POST /api/impact-analyses/{analysisId}/items/{itemId}/confirm` `{operator}` | 人工确认一条 `LLM_INFERENCE` 推断项 → `HUMAN_CONFIRMED`，`200 ImpactAnalysisView`；`operator` 必填；分析不存在 `404 IMPACT_ANALYSIS_NOT_FOUND`；条目不存在/不属于该分析 `404 IMPACT_ITEM_NOT_FOUND`；非 `LLM_INFERENCE`（静态事实或已确认）不可确认时已确认为幂等 `200`、静态项 `409 IMPACT_ITEM_NOT_CONFIRMABLE`；记录 `confirmed_by/at` 与 `IMPACT_INFERENCE_CONFIRMED` 审计，不改工单状态与 `lock_version`；确认后仍在模型推断分区 |
+| `POST /api/tickets/{id}/patch-repair` | 启动自动修复循环（第 15 期），`202 PatchRepairTrajectoryView`（异步；同初始补丁已有循环幂等返回，不重复调模型）；工单不存在/已删 `404 TICKET_NOT_FOUND`；非 `FIXING`、`manual-*` 补丁、验证已 `PASSED`/运行中、不可修复失败或已 `EXHAUSTED` → `409 PATCH_REPAIR_NOT_ALLOWED`；不接受客户端 `maxRounds` |
+| `GET /api/tickets/{id}/patch-repair` | 修复轨迹 `200 PatchRepairTrajectoryView`（`ticketStatus/lockVersion/latestPatch*/latestValidation*/canStart/startBlockReason/maxRounds/loop/rounds`，含每轮反馈、diff、验证结论、测试质量与 `llmCallCount`）；无循环返回空轨迹；工单不存在/已删 `404 TICKET_NOT_FOUND` |
 | `GET /api/tickets/{id}/patch-review` | 补丁审核与交付总览 `200 TicketPatchReviewView`：工单状态/锁版本/最新关联调查任务、候选补丁（最新关联任务的最新 `patch_suggestion` 版本 + 最新 `patch_validation` + 现算 `diffHash`）、`latestReview`、`reviews`、`delivery`、`deliveries`、`canApprove/canReject/canRework/canDeliver` 与 `approvalBlockReason/deliveryBlockReason`；工单不存在/已删 `404 TICKET_NOT_FOUND` |
 | `POST /api/tickets/{id}/patch-review` `{decision, reviewer, reason}` | G2 补丁审核：`decision ∈ APPROVED / REJECTED / REWORK_REQUESTED`、`reviewer` 必填、驳回/返工 `reason` 必填（脱敏 ≤500）；批准 `FIXING→VERIFYING`、驳回 `FIXING→FIXING`（`lock_version++`）、返工 `FIXING→WAITING_REVIEW`，同事务写 `PATCH_REVIEW` 审计，`200 TicketPatchReviewView`；补丁非 `READY`/无最新验证/验证非 `PASSED`（无豁免）/无候选 → `409 PATCH_NOT_APPROVABLE`；同元组 `APPROVED` 且工单 `VERIFYING/RESOLVED` 幂等 `200` 不重复审计，其它重复或当前元组已有审核记录 → `409 PATCH_REVIEW_CONFLICT`；非法状态 → `409 INVALID_STATE_TRANSITION`；参数非法 `400 INVALID_PARAMETER` |
 | `GET /api/tickets/{id}/patch-review/{reviewId}` | 按 id 查询该工单的一条审核记录 `200 PatchReviewView`；工单不存在 `404 TICKET_NOT_FOUND`；审核不存在或不属于该工单 `404 PATCH_REVIEW_NOT_FOUND` |
@@ -1082,6 +1116,7 @@ HTTP 接口：`GET /`（状态页）、`GET /api/health`、`POST /api/orders`、
 | `IMPACT_ITEM_NOT_CONFIRMABLE` | 409 | 尝试人工确认非 `LLM_INFERENCE` 的条目（静态事实无需确认） |
 | `PATCH_REVIEW_NOT_FOUND` | 404 | 按 id 查询补丁审核记录时该审核不存在或不属于该工单 |
 | `PATCH_DELIVERY_NOT_FOUND` | 404 | 查询补丁交付记录时该工单尚无交付记录 |
+| `PATCH_REPAIR_NOT_ALLOWED` | 409 | 启动自动修复循环不满足条件：工单非 `FIXING`、最新任务非 `CONCLUDED`、无补丁、`manual-*` 或 `glm-4-plus` 补丁、补丁仍生成中/未验证、验证 `PASSED`、失败类型不可修复、已 `EXHAUSTED`、或轮次上限配置为 0 |
 | `PATCH_NOT_APPROVABLE` | 409 | G2 补丁审核不满足批准/返工条件：无候选补丁、补丁非 `READY`、补丁不属最新关联调查任务或非最新版本、无最新沙箱验证、验证 `PENDING/RUNNING`、验证非 `PASSED`（无豁免通道）、`diffHash` 为空 |
 | `PATCH_REVIEW_CONFLICT` | 409 | 当前补丁版本 + 验证 + 哈希元组已存在审核记录（重复驳回/返工或驳回后同元组再审核），或已批准但元组/请求不一致 |
 | `PATCH_NOT_DELIVERED` | 409 | G3 交付或下载不满足条件：工单未处于已批准状态、无 `APPROVED` 审核、补丁/验证/哈希/字节数/文件名复核不一致、`RESOLVED` 但无交付记录或下载尚无交付记录 |
@@ -1379,6 +1414,8 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 
 2026-12-28 第 14 期（运行时证据中心，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`，未跑 `mvn clean`）：**553** 个测试全部通过（`Tests run: 553, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 01:22 min`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 531 用例零修改/零删除 + 新增 20 + 2 条回归）；日志 `target/scratch/mvn-test-p14-final.log`。修复切片新增 `RuntimeEvidenceFixSliceTest` 3 条后重跑 **556** 个测试全部通过（`Tests run: 556, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`target/scratch/mvn-test-p14-fixslice.log`）；`./mvnw -o -DskipTests package` 通过（`Total time: 8.664 s`，`target/scratch/mvn-package-p14-final.log`）；前端 `npm run build` 通过（`✓ 1689 modules transformed`、`✓ built in 16.51s`，`target/scratch/ui-build-p14.log`，修复切片未改前端未重跑）。夹具 `53b02b5` 故障版 `mvn -o test`：`Tests run: 30, Failures: 1, Errors: 0, Skipped: 1`（`target/scratch/p14-fixture-test.log`，唯一失败为既有故障断言）。
 
+2026-12-29 第 15 期（补丁自动修复闭环，实机演示与文档收尾，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`，未跑 `mvn clean`）：评审修复前 **606** 个测试全部通过（`Tests run: 606, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，日志 `target/scratch/mvn-test-p15-final.log`）；评审修复后 **617** 个测试全部通过（`Tests run: 617, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 556 用例零修改/零删除 + 新增 61：`PatchRepairServiceTest` 25、`PatchRepairFeedbackBuilderTest` 9、`PatchRepairControllerTest` 5、`PatchRepairRecoveryTest` 1、`PatchSymbolValidatorTest` 9、`PatchEditValidatorPhase15Test` 3、`PatchPromptBuilderPhase15Test` 4、`PatchGenerationRepairTest` 5），日志 `target/scratch/mvn-test-p15-review-fix.log`。前端 `npm run build` 通过（`✓ 1694 modules transformed`、`✓ built in 15.99s`，评审修复后日志 `target/scratch/p15-frontend-build-review-fix.log`；修复前 `✓ built in 25.76s`，`target/scratch/p15-frontend-build-final.log`）。实机结果见上文第 15 期章节与 [`docs/evaluation/phase15-patch-repair-loop.md`](docs/evaluation/phase15-patch-repair-loop.md)；评审修复后未重新实机演示，未实测项见验收文档 §13。
+
 2026-12-26 第 10 期（测试质量验证中心，含 code-review 双轴修复后重跑）全量 `mvn test`（受限内存 `MAVEN_OPTS=-Xmx512m -DargLine=-Xmx512m`）：**431** 个测试全部通过（`Tests run: 431, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`，`Total time: 39.905 s`，含需 MySQL 的 `RepoPilotApplicationTests`；旧 383 用例零修改断言保持通过，新增 48 个：`SurefireFrameCodecTest` 9、`SurefireReportParserTest` 10、`TestQualityServiceTest` 19、`TestQualityControllerTest` 5，以及 `SandboxCommandBuilderTest` / `PatchValidationServiceTest` 追加用例共 5 个）；日志 `target/scratch/mvn-test-phase10.log`（XML 汇总 `target/surefire-reports/TEST-*.xml` 431 / 0 / 0 / 0）。评审修复后 `./mvnw -o -DskipTests package` 通过（`Total time: 10.191 s`）。前端 `npm run build` 通过（`✓ 1664 modules transformed`、`✓ built in 23.55s`）。
 
 - 第 10 期新增/扩充测试类：
@@ -1405,6 +1442,8 @@ mvn test -Dtest='UrlValidatorTest,SensitiveRulesTest,WorkspaceManagerTest,FileTr
 - 第 12 期：`49-payment-fault-duplicate-credit.png`（8090 故障版状态页：订单 `O-1001` 100 分、余额 **200**、流水 2 条 `CREDIT` 与通知 2 条 `SUCCESS` 同 `N-1001`）、`50-payment-fixed-idempotent.png`（8091 修复对照状态页：余额 **100**、流水 1 条 `CREDIT`、通知 2 条 `SUCCESS` + `DUPLICATE_IGNORED`）、`51-snapshot-13-indexed.png`（快照 #13 代码索引：job #15 `SUCCESS`、24 文件、21 解析 Java、271 符号、1286 调用边、42.15% 解析率）、`52-ticket-8-investigation.png`（工单 #8 调查任务 #53 `CONCLUDED`：`glm-4-flash`、HIGH 置信度、根因「`PayCallbackService.handle` 没有对 `notifyId` 进行幂等校验」、有效证据 `PayCallbackService.java:32-58` 与 1 条未解析调用边告警）、`53-ticket-8-fault-baseline-test-quality.png`（验证 #21 `TEST_FAILED` 测试质量 `FAILED`：23 总 / 21 过 / 1 败 / 1 跳过、`duplicateNotifyCreditsOnlyOnce` expected 100 but was 200、覆盖率 `NOT_AVAILABLE`）、`54-ticket-8-fix-verified-test-quality.png`（验证 #22 测试质量 `PASSED`：23 总 / 22 过 / 0 败 / 1 跳过、基线 #21 新增 0 / 修复 1 / 未变 0、`duplicateNotifyCreditsOnlyOnce` 标「修复失败」）
 - 第 14 期：`76-ticket20-runtime-logs.png`（工单 #20 运行时证据分区：`tr-p14-live-002` 有效引用 0 / 被拒 0 / 日志 11 / 业务记录 0，含 `duplicate_credit_detected`、`reconciliation_mismatch` 时间线；如实反映正式 LLM 未引用运行时证据）、`77-event-auto-ticket-trace.png`（事件 #36 详情：`TICKET_CREATED`、`tr-p14-live-002`、关联工单 #20、零 LLM 判定与脱敏业务上下文）、`78-investigation56-code-evidence.png`（调查 #56 诊断报告：代码证据 `PayCallbackService.java:106-109`、`MEDIUM`；下方运行时证据分区为空态，未伪造）、`79-ticket21-runtime-evidence.png`（工单 #21 运行时证据分区：有效 4 / 被拒 4 / 日志 2 / 业务记录 2，`NOTIFY_RECORD NOTIFY:N-P14-1003:4` 卡片与 `duplicate_credit_detected` 日志，引用来自明示来源 manual 确定性校验）、`80-investigation57-fabricated-rejected.png`（调查 #57 被拒引用红框：`log-fabricated-999999` 与 `999999` 的拒绝原因，manual 校验留痕）、`81-runtime-evidence-redaction.png`（`GET /api/runtime/logs?traceId=tr-p14-redaction` 原始脱敏结果：`apiKey=sk***yz password=Su***65`、`redactionApplied=true`）、`82-runtime-evidence-backend-unreachable.png`（停止后端后工单 #21 页面顶部 `SERVER_UNAVAILABLE` 错误 Alert + 重试按钮，不摆空表）
 - 第 13 期：`55-payment-duplicate-credit-status.png`（8090 状态页余额 400、4 条 `CREDIT` 与 4 条 `SUCCESS` 通知，同 `N-1001`/`N-1002` 各重复 1 次）、`56-event-list-auto-ticket-merge.png`（评审修复后事件列表：`p13-review-merge-1` `TICKET_CREATED` 合并计数 3 → 工单 #19，`-2`/`-3` `MERGED` → #33；同时可见 #24/#25 全链路主事件与合并事件、噪音/未映射/脱敏状态）、`57-event-primary-detail.png`（修复后主事件 #33 详情：`ANOMALY` 指纹、合并键、Payload 哈希、合并计数 3、关联工单 #19）、`58-event-merged-detail.png`（修复后合并事件 #34 详情：`MERGED`、主事件 #33、关联工单 #19、合并计数 2；修复前 #24/#25 截图归档于 `target/scratch/phase13-prereview-shots/`）、`59-event-redaction-detail.png`（事件 #32 详情：`已脱敏` 标签、`password=Su***65` 与 `apiKey=sk***yz` 掩码）、`60-ticket-17-auto-investigation.png`（自动工单 #17 `BUG-20261227-0006`：`WAITING_REVIEW`、来源事件 #24、快照 #15、调查任务 #55 `CONCLUDED`）、`61-event-backend-unreachable.png`（停止后端后事件列表红色 `SERVER_UNAVAILABLE` 错误 Alert + 重试按钮，0 表格）
+
+- 第 15 期：`83-ticket23-repair-ready.png`（工单 #23 `FIXING`、最新补丁 #17 v1 `READY`/验证 #23 `COMPILE_FAILED`，修复面板空态与可启动按钮）、`84-ticket23-repair-running.png`（loop #1 `RUNNING`、第 1 轮生成中与失败反馈摘要）、`85-ticket23-repair-round-feedback.png`（loop #1 `EXHAUSTED`、第 1 轮失败反馈展开：3 条编译错误、基线 `NOT_COMPARED`、脱敏日志摘录、diff v2）、`86-ticket23-repair-exhausted.png`（loop #1 最终 `EXHAUSTED` 完整三轮 v1→v2→v3→v4 均 `COMPILE_FAILED`，每轮 LLM 1 次 `chat()`；如实替换原计划 PASSED 截图）、`87-ticket3-sandbox-unavailable.png`（工单 #3 loop #2 `FAILED / SANDBOX_UNAVAILABLE`：0 次 LLM 调用、无轮次、不宿主机执行）、`88-ticket23-repair-backend-unreachable.png`（停后端后点击修复面板刷新：面板级 `加载/启动自动修复失败：无法连接后端服务…` 错误 Alert + 重试）
 
 ## 协作文档
 

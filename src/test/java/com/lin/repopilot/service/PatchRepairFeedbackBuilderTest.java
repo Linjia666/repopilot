@@ -3,7 +3,12 @@ package com.lin.repopilot.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lin.repopilot.config.AppProperties;
@@ -117,6 +122,50 @@ class PatchRepairFeedbackBuilderTest {
         assertTrue(summary.startsWith("v1 TEST_FAILED"));
         assertTrue(summary.contains("duplicateNotifyCreditsOnlyOnce"));
         assertTrue(summary.length() <= 500);
+    }
+
+    @Test
+    void prefersSandboxValidationErrorCodeAndMessageWhenPatchIsReady() {
+        PatchValidation validation = validation(501L, "COMPILE_FAILED");
+        validation.setErrorCode("COMPILE_FAILED");
+        validation.setErrorMessage("mvn -o compile 失败（退出码 12）");
+        PatchRepairFeedback feedback = builder.build(1, patch("READY", 1, null, null), validation, null, null);
+
+        assertEquals("COMPILE_FAILED", feedback.errorCode());
+        assertNotNull(feedback.errorMessage());
+        assertTrue(feedback.errorMessage().contains("mvn -o compile"));
+    }
+
+    @Test
+    void baselineCompareFallsBackToNotComparedWhenQualityMissing() {
+        PatchRepairFeedback feedback = builder.build(1, patch("READY", 1, null, null),
+                validation(501L, "COMPILE_FAILED"), null, null);
+
+        assertNotNull(feedback.baselineCompare());
+        assertEquals("NOT_COMPARED", feedback.baselineCompare().compareStatus());
+        assertNull(feedback.baselineCompare().baselineValidationId());
+        assertNull(feedback.baselineCompare().newFailureCount());
+        assertTrue(feedback.baselineCompare().compareNote().contains("NOT_COMPARED"));
+    }
+
+    @Test
+    void sanitizeFailsClosedWhenSecretScannerThrows() {
+        SecretScanner failing = mock(SecretScanner.class);
+        when(failing.redactText(anyString(), anyInt())).thenThrow(new RuntimeException("redact boom"));
+        PatchRepairFeedbackBuilder failingBuilder = new PatchRepairFeedbackBuilder(failing, properties,
+                new ObjectMapper());
+        String log = "[ERROR] /work/src/A.java:[1,1] password=supersecretvalue\n";
+        PatchSuggestion failed = patch("FAILED", 1, "NO_VALID_EDITS", null);
+        failed.setErrorMessage("token=supersecretvalue");
+
+        PatchRepairFeedback feedback = failingBuilder.build(1, failed,
+                validation(501L, "COMPILE_FAILED"), null, log);
+
+        assertEquals(PatchRepairFeedbackBuilder.REDACT_FAILED_PLACEHOLDER, feedback.errorMessage());
+        assertFalse(feedback.errorMessage().contains("supersecretvalue"));
+        assertNotNull(feedback.logExcerpt());
+        assertFalse(feedback.logExcerpt().contains("supersecretvalue"));
+        assertFalse(feedback.compileErrors().get(0).message().contains("supersecretvalue"));
     }
 
     private static PatchSuggestion patch(String status, int version, String errorCode, String validationJson) {

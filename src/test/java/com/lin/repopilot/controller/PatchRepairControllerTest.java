@@ -1,8 +1,10 @@
 package com.lin.repopilot.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -23,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -70,6 +73,26 @@ class PatchRepairControllerTest {
                 .andExpect(jsonPath("$.data.loop").doesNotExist())
                 .andExpect(jsonPath("$.data.canStart").value(false))
                 .andExpect(jsonPath("$.data.startBlockReason").value("manual-* 人工补丁拒绝进入自动修复"));
+    }
+
+    @Test
+    void postRejectsClientSuppliedMaxRoundsQueryParameter() throws Exception {
+        mockMvc.perform(post("/api/tickets/23/patch-repair").param("maxRounds", "9"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+
+        verify(repairService, never()).startRepair(anyLong());
+    }
+
+    @Test
+    void postRejectsRequestBodyIncludingMaxRounds() throws Exception {
+        mockMvc.perform(post("/api/tickets/23/patch-repair")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"maxRounds\":9}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+
+        verify(repairService, never()).startRepair(anyLong());
     }
 
     @Test

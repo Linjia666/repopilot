@@ -5,7 +5,7 @@
         <div class="rp-repair-title">
           <span class="section-title">补丁自动修复轨迹</span>
           <span class="hint-inline">
-            沙箱失败反馈 → 模型重生成 → 最多 {{ data?.maxRounds ?? 3 }} 轮；仅 COMPILE_FAILED / TEST_FAILED /
+            沙箱失败反馈 → 模型重生成 → 最多 {{ data?.maxRounds ?? '…' }} 轮；仅 COMPILE_FAILED / TEST_FAILED /
             NO_VALID_EDITS / PATCH_INVALID 可重试；不自动推进 G2/G3
           </span>
         </div>
@@ -136,7 +136,7 @@
             show-icon
             :closable="false"
             style="margin-top: 6px"
-            title="自动修复运行中，页面每 2 秒自动刷新直至终态；每轮最多 2 次 chat()，循环上限 3 轮。"
+            :title="`自动修复运行中，页面每 2 秒自动刷新直至终态；每轮最多 2 次 chat()，循环上限 ${data.maxRounds} 轮。`"
           />
         </div>
 

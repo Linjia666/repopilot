@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -48,6 +49,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 class PatchRepairServiceTest {
@@ -468,6 +471,74 @@ class PatchRepairServiceTest {
         verify(ticketMapper, never()).transitionStatus(anyLong(), anyString(), anyString(), anyInt(), any());
     }
 
+    @Test
+    void startIsIdempotentWhenConcurrentInsertHitsUniqueKey() {
+        BugTicket ticket = ticket("FIXING");
+        when(ticketService.requireActive(TICKET_ID)).thenReturn(ticket);
+        stubResolved(ticket, patch("READY", 1, "glm-4-flash"), validation(INITIAL_VALIDATION_ID, "COMPILE_FAILED"));
+        doThrow(new DuplicateKeyException("duplicate loop")).when(loopMapper).insert(any(PatchRepairLoop.class));
+        PatchRepairLoop existing = loop("RUNNING");
+        when(loopMapper.findByInitialPatch(TICKET_ID, TASK_ID, INITIAL_PATCH_ID)).thenReturn(existing);
+
+        PatchRepairTrajectoryView view = service.startRepair(TICKET_ID);
+
+        assertEquals(LOOP_ID, view.loop().id());
+        verify(executor, never()).execute(any(Runnable.class));
+        verify(generationService, never()).generateRepairVersion(anyLong(), any());
+    }
+
+    @Test
+    void runLoopMarksRoundGeneratedAndValidatingBeforeValidation() {
+        PatchRepairLoop loop = loop("PENDING");
+        stubLoopBase(loop);
+        when(sandboxRunner.preflight(any())).thenReturn(null);
+        PatchSuggestion v2 = patchWithId(102L, "READY", 2, "glm-4-flash");
+        when(generationService.generateRepairVersion(eq(TASK_ID), any()))
+                .thenReturn(new PatchGenerationService.GenerationOutcome(v2, 1));
+        when(validationService.validateForRepair(102L))
+                .thenReturn(validationView(601L, 102L, "PASSED", null, null));
+        stubRoundInsert();
+
+        service.runLoop(LOOP_ID);
+
+        InOrder order = inOrder(roundMapper, validationService);
+        order.verify(roundMapper).markGenerating(eq(800L), any(LocalDateTime.class));
+        order.verify(roundMapper).markGenerated(eq(800L), eq(102L), eq(2), eq("glm-4-flash"), eq(1));
+        order.verify(validationService).validateForRepair(102L);
+        verify(roundMapper).markFinished(eq(800L), eq("PASSED"), isNull(), eq(102L), eq(2), eq("glm-4-flash"),
+                eq(601L), eq("PASSED"), isNull(), isNull(), isNull(), eq(1), isNull(), isNull(),
+                any(LocalDateTime.class));
+    }
+
+    @Test
+    void runLoopSanitizesGenerationExceptionBeforePersisting() {
+        SecretScanner scanner = mock(SecretScanner.class);
+        when(scanner.redactText(anyString(), anyInt())).thenThrow(new RuntimeException("redact boom"));
+        PatchRepairService sanitizingService = serviceWith(
+                new PatchRepairFeedbackBuilder(scanner, properties, new ObjectMapper()));
+        PatchRepairLoop loop = loop("PENDING");
+        stubLoopBase(loop);
+        when(sandboxRunner.preflight(any())).thenReturn(null);
+        when(generationService.generateRepairVersion(eq(TASK_ID), any()))
+                .thenThrow(new RuntimeException("模型调用失败 password=supersecretvalue"));
+        stubRoundInsert();
+
+        sanitizingService.runLoop(LOOP_ID);
+
+        ArgumentCaptor<String> roundMessage = ArgumentCaptor.forClass(String.class);
+        verify(roundMapper).markFinished(anyLong(), eq("FAILED"), eq("GENERATION"), any(), any(), any(), any(),
+                any(), any(), any(), any(), eq(0), eq("PATCH_REPAIR_ERROR"), roundMessage.capture(),
+                any(LocalDateTime.class));
+        assertEquals(PatchRepairFeedbackBuilder.REDACT_FAILED_PLACEHOLDER, roundMessage.getValue());
+        assertFalse(roundMessage.getValue().contains("supersecretvalue"));
+        ArgumentCaptor<String> loopMessage = ArgumentCaptor.forClass(String.class);
+        verify(loopMapper).finish(eq(LOOP_ID), eq("FAILED"), eq(0), eq(INITIAL_PATCH_ID), eq(1),
+                eq(INITIAL_VALIDATION_ID), eq("PATCH_REPAIR_ERROR"), loopMessage.capture(),
+                any(LocalDateTime.class));
+        assertEquals(PatchRepairFeedbackBuilder.REDACT_FAILED_PLACEHOLDER, loopMessage.getValue());
+        assertFalse(loopMessage.getValue().contains("supersecretvalue"));
+    }
+
     // ---------- trajectory ----------
 
     @Test
@@ -546,6 +617,13 @@ class PatchRepairServiceTest {
 
     // ---------- helpers ----------
 
+    private PatchRepairService serviceWith(PatchRepairFeedbackBuilder feedbackBuilder) {
+        return new PatchRepairService(ticketService, ticketMapper, investigationMapper, taskMapper, patchMapper,
+                validationMapper, loopMapper, roundMapper, testQualityService, generationService, validationService,
+                feedbackBuilder, sandboxRunner, properties, executor, new RepositoryMutationLock(),
+                new ObjectMapper());
+    }
+
     private void stubInsertLoop() {
         doAnswer(inv -> {
             PatchRepairLoop row = inv.getArgument(0);
@@ -574,6 +652,7 @@ class PatchRepairServiceTest {
             row.setId((long) ids.getAndIncrement());
             return 1;
         }).when(roundMapper).insert(any(PatchRepairRound.class));
+        when(roundMapper.markGenerated(anyLong(), any(), any(), anyString(), anyInt())).thenReturn(1);
     }
 
     private void stubResolved(BugTicket ticket, PatchSuggestion patch, PatchValidation validation) {

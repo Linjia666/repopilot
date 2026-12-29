@@ -14,8 +14,10 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeS
 import com.lin.repopilot.mapper.CallEdgeMapper;
 import com.lin.repopilot.mapper.CodeSymbolMapper;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -61,14 +63,14 @@ public class PatchSymbolValidator {
         }
         CompilationUnit beforeCu = before.getResult().get();
         CompilationUnit afterCu = after.getResult().get();
-        Set<String> newMethods = new LinkedHashSet<>(methodCallNames(afterCu));
-        newMethods.removeAll(methodCallNames(beforeCu));
-        Set<String> newTypes = new LinkedHashSet<>(objectCreationNames(afterCu));
-        newTypes.removeAll(objectCreationNames(beforeCu));
-        if (newMethods.size() + newTypes.size() > MAX_NEW_CALLS_PER_EDIT) {
+        // Occurrence-level diff: a call whose name already existed in the file is still checked
+        // when the edit adds another occurrence (for example a different receiver).
+        List<MethodCallExpr> newCalls = newCalls(afterCu, beforeCu);
+        List<ObjectCreationExpr> newCreations = newCreations(afterCu, beforeCu);
+        if (newCalls.size() + newCreations.size() > MAX_NEW_CALLS_PER_EDIT) {
             return List.of("应用编辑后新增调用超过 " + MAX_NEW_CALLS_PER_EDIT + " 个上限，拒绝该编辑");
         }
-        if (newMethods.isEmpty() && newTypes.isEmpty()) {
+        if (newCalls.isEmpty() && newCreations.isEmpty()) {
             return List.of();
         }
         Set<String> declaredMethods = declaredMethodNames(afterCu);
@@ -77,12 +79,13 @@ public class PatchSymbolValidator {
         CompilationUnit jreCu = jreCuResult.isSuccessful() && jreCuResult.getResult().isPresent()
                 ? jreCuResult.getResult().get() : null;
         List<String> reasons = new ArrayList<>();
-        for (String name : newMethods) {
-            if (!methodExists(name, declaredMethods, indexJobId, jreCu)) {
-                reasons.add("应用编辑后调用了索引中不存在的方法：" + name);
+        for (MethodCallExpr call : newCalls) {
+            if (!methodExists(call, declaredMethods, indexJobId, jreCu)) {
+                reasons.add("应用编辑后调用了索引中不存在的方法：" + call.getNameAsString());
             }
         }
-        for (String name : newTypes) {
+        for (ObjectCreationExpr creation : newCreations) {
+            String name = creation.getType().getNameAsString();
             if (!typeExists(name, declaredTypes, indexJobId, jreCu)) {
                 reasons.add("应用编辑后引用了索引中不存在的类型/构造器：" + name);
             }
@@ -90,18 +93,24 @@ public class PatchSymbolValidator {
         return reasons;
     }
 
-    private boolean methodExists(String name, Set<String> declaredMethods, Long indexJobId,
+    private boolean methodExists(MethodCallExpr call, Set<String> declaredMethods, Long indexJobId,
                                  CompilationUnit jreCu) {
+        String name = call.getNameAsString();
         if (declaredMethods.contains(name)) {
             return true;
         }
         if (indexJobId != null && codeSymbolMapper.countCallableByName(indexJobId, name) > 0) {
             return true;
         }
-        if (jreResolvesMethod(jreCu, name)) {
+        if (jreResolvesCall(jreCu, call)) {
             return true;
         }
-        return indexJobId != null && callEdgeMapper.countByJobAndCalleeName(indexJobId, name) > 0;
+        if (indexJobId != null && callEdgeMapper.countByJobAndCalleeName(indexJobId, name) > 0) {
+            return true;
+        }
+        // Unqualified calls have no receiver text to match in the reflection parse; keep the
+        // name-level JRE fallback only for them.
+        return call.getScope().isEmpty() && jreResolvesMethodByName(jreCu, name);
     }
 
     private boolean typeExists(String name, Set<String> declaredTypes, Long indexJobId,
@@ -118,15 +127,54 @@ public class PatchSymbolValidator {
         if (indexJobId != null && callEdgeMapper.countByJobAndCalleeName(indexJobId, name) > 0) {
             return true;
         }
+        if (!name.matches("[A-Z][A-Za-z0-9_$]*")) {
+            return false;
+        }
         try {
-            Class.forName("java.lang." + name);
+            // initialize=false: never trigger static initializers of loaded classes.
+            Class.forName("java.lang." + name, false, PatchSymbolValidator.class.getClassLoader());
             return true;
         } catch (ClassNotFoundException | LinkageError ignored) {
             return false;
         }
     }
 
-    private static boolean jreResolvesMethod(CompilationUnit jreCu, String name) {
+    /**
+     * Resolves the specific new call against the JRE: name, receiver text and argument count must
+     * match a candidate call in the reflection-parsed copy, and that candidate must resolve.
+     */
+    private static boolean jreResolvesCall(CompilationUnit jreCu, MethodCallExpr call) {
+        if (jreCu == null) {
+            return false;
+        }
+        String name = call.getNameAsString();
+        String scope = scopeText(call);
+        int args = call.getArguments().size();
+        try {
+            for (MethodCallExpr candidate : jreCu.findAll(MethodCallExpr.class)) {
+                if (!name.equals(candidate.getNameAsString()) || candidate.getArguments().size() != args
+                        || !scope.equals(scopeText(candidate))) {
+                    continue;
+                }
+                try {
+                    if (candidate.resolve() != null) {
+                        return true;
+                    }
+                } catch (RuntimeException | StackOverflowError | LinkageError ignored) {
+                    // unresolved call is expected for project methods; keep checking
+                }
+            }
+        } catch (RuntimeException | StackOverflowError | LinkageError ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    private static String scopeText(MethodCallExpr call) {
+        return call.getScope().map(Object::toString).orElse("");
+    }
+
+    private static boolean jreResolvesMethodByName(CompilationUnit jreCu, String name) {
         if (jreCu == null) {
             return false;
         }
@@ -170,20 +218,49 @@ public class PatchSymbolValidator {
         return false;
     }
 
-    private static Set<String> methodCallNames(CompilationUnit cu) {
-        Set<String> names = new LinkedHashSet<>();
-        for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
-            names.add(call.getNameAsString());
+    private static List<MethodCallExpr> newCalls(CompilationUnit afterCu, CompilationUnit beforeCu) {
+        Map<String, Integer> remaining = new HashMap<>();
+        for (MethodCallExpr call : beforeCu.findAll(MethodCallExpr.class)) {
+            remaining.merge(callKey(call), 1, Integer::sum);
         }
-        return names;
+        List<MethodCallExpr> added = new ArrayList<>();
+        for (MethodCallExpr call : afterCu.findAll(MethodCallExpr.class)) {
+            String key = callKey(call);
+            Integer count = remaining.get(key);
+            if (count != null && count > 0) {
+                remaining.put(key, count - 1);
+            } else {
+                added.add(call);
+            }
+        }
+        return added;
     }
 
-    private static Set<String> objectCreationNames(CompilationUnit cu) {
-        Set<String> names = new LinkedHashSet<>();
-        for (ObjectCreationExpr creation : cu.findAll(ObjectCreationExpr.class)) {
-            names.add(creation.getType().getNameAsString());
+    private static String callKey(MethodCallExpr call) {
+        return call.getNameAsString() + '|' + scopeText(call) + '|' + call.getArguments().size();
+    }
+
+    private static List<ObjectCreationExpr> newCreations(CompilationUnit afterCu, CompilationUnit beforeCu) {
+        Map<String, Integer> remaining = new HashMap<>();
+        for (ObjectCreationExpr creation : beforeCu.findAll(ObjectCreationExpr.class)) {
+            remaining.merge(creationKey(creation), 1, Integer::sum);
         }
-        return names;
+        List<ObjectCreationExpr> added = new ArrayList<>();
+        for (ObjectCreationExpr creation : afterCu.findAll(ObjectCreationExpr.class)) {
+            String key = creationKey(creation);
+            Integer count = remaining.get(key);
+            if (count != null && count > 0) {
+                remaining.put(key, count - 1);
+            } else {
+                added.add(creation);
+            }
+        }
+        return added;
+    }
+
+    private static String creationKey(ObjectCreationExpr creation) {
+        String scope = creation.getType().getScope().map(Object::toString).orElse("");
+        return creation.getType().getNameAsString() + '|' + scope;
     }
 
     private static Set<String> declaredMethodNames(CompilationUnit cu) {

@@ -33,6 +33,8 @@ public class PatchRepairFeedbackBuilder {
     static final int MAX_EDIT_REJECTIONS = 10;
     static final int MAX_TEXT_CHARS = 500;
     static final int MAX_LOG_EXCERPT_CHARS = 2000;
+    /** Fail-closed placeholder used when masking itself fails; raw text is never persisted or prompted. */
+    static final String REDACT_FAILED_PLACEHOLDER = "[脱敏失败，内容已丢弃]";
 
     private static final Pattern COMPILE_ERROR = Pattern.compile(
             "(?m)^(?:\\[ERROR\\]\\s+)?(?:/work/)?([^\\s:\\[\\]]+\\.java):\\[(\\d+)(?:,\\d+)?\\]\\s*(.+)$");
@@ -60,20 +62,32 @@ public class PatchRepairFeedbackBuilder {
         List<PatchRepairFeedback.FailedTestItem> failedTests = failedTests(quality, logText);
         PatchRepairFeedback.BaselineCompare baseline = baselineCompare(quality);
         List<String> editRejections = editRejections(sourcePatch);
-        String safeError = sanitize(sourcePatch == null ? null : sourcePatch.getErrorMessage());
+        // Prefer the sandbox validation's error code/message when present (sandbox failures leave
+        // the patch READY with null error fields); fall back to the patch's generation error.
+        String rawCode = hasText(sourceValidation == null ? null : sourceValidation.getErrorCode())
+                ? sourceValidation.getErrorCode()
+                : (sourcePatch == null ? null : sourcePatch.getErrorCode());
+        String rawMessage = hasText(sourceValidation == null ? null : sourceValidation.getErrorMessage())
+                ? sourceValidation.getErrorMessage()
+                : (sourcePatch == null ? null : sourcePatch.getErrorMessage());
+        String safeError = sanitize(rawMessage);
         String logExcerpt = logExcerpt(logText);
         return new PatchRepairFeedback(
                 round,
                 sourceVersion,
                 sourceValidation == null ? null : sourceValidation.getId(),
                 sourceValidation == null ? null : sourceValidation.getStatus(),
-                sourcePatch == null ? null : clip(sanitize(sourcePatch.getErrorCode()), 60),
+                clip(sanitize(rawCode), 60),
                 safeError == null ? null : clip(safeError, MAX_TEXT_CHARS),
                 compileErrors,
                 failedTests,
                 baseline,
                 editRejections,
                 logExcerpt);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     public String summary(PatchRepairFeedback feedback) {
@@ -174,7 +188,9 @@ public class PatchRepairFeedbackBuilder {
 
     private PatchRepairFeedback.BaselineCompare baselineCompare(TestQualitySummaryView quality) {
         if (quality == null) {
-            return null;
+            // Fail-closed: without a persisted test-quality summary no baseline counts are invented.
+            return new PatchRepairFeedback.BaselineCompare(null, null, "NOT_COMPARED", null, null, null,
+                    "无测试质量摘要，未进行基线对比（NOT_COMPARED）");
         }
         return new PatchRepairFeedback.BaselineCompare(
                 quality.baselineValidationId(),
@@ -241,14 +257,19 @@ public class PatchRepairFeedbackBuilder {
         return excerpt.isEmpty() ? null : clip(excerpt, MAX_LOG_EXCERPT_CHARS);
     }
 
-    private String sanitize(String text) {
+    /**
+     * Masks credentials before persistence or prompt injection. Fail-closed: if masking throws,
+     * the raw text is dropped and replaced by a fixed placeholder instead of being returned as-is.
+     * Package-private so {@link PatchRepairService} uses the same masking for persisted messages.
+     */
+    String sanitize(String text) {
         if (text == null) {
             return null;
         }
         try {
             return secretScanner.redactText(text, maxSnippetChars);
         } catch (RuntimeException e) {
-            return text;
+            return REDACT_FAILED_PLACEHOLDER;
         }
     }
 

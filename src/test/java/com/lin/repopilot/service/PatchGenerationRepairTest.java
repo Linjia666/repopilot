@@ -1,13 +1,16 @@
 package com.lin.repopilot.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -164,6 +167,28 @@ class PatchGenerationRepairTest {
         assertTrue(userPrompt.contains("LEDGER:1002"));
         assertTrue(userPrompt.contains("--- a/src/main/java/a/A.java"));
         verify(symbolValidator).validate(anyString(), anyString(), eq(INDEX_JOB_ID));
+    }
+
+    @Test
+    void ordinaryFirstVersionGenerationDoesNotInjectRuntimeEvidence() {
+        PatchSuggestion pending = new PatchSuggestion();
+        pending.setId(PATCH_ID);
+        pending.setInvestigationTaskId(TASK_ID);
+        pending.setVersion(1);
+        pending.setStatus("PENDING");
+        stored.set(pending);
+        when(llmClient.chat(any(ChatRequest.class))).thenReturn(response(VALID_JSON));
+
+        service.runJob(PATCH_ID);
+
+        verify(runtimeEvidenceService, never()).getRuntimeEvidenceForTask(anyLong());
+        ArgumentCaptor<ChatRequest> captor = ArgumentCaptor.forClass(ChatRequest.class);
+        verify(llmClient).chat(captor.capture());
+        String userPrompt = captor.getValue().messages().stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.UserMessage)
+                .map(m -> ((dev.langchain4j.data.message.UserMessage) m).singleText())
+                .findFirst().orElse("");
+        assertFalse(userPrompt.contains("RUNTIME_EVIDENCE"));
     }
 
     @Test

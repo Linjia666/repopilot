@@ -34,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 
@@ -42,8 +43,10 @@ import org.springframework.stereotype.Service;
  * whose failure is retryable (COMPILE_FAILED / TEST_FAILED, or generation-stage NO_VALID_EDITS /
  * PATCH_INVALID) may enter the loop. Each round builds structured feedback from the previous
  * failure, generates a new patch version synchronously with at most two chat() calls, then runs the
- * existing Docker sandbox validation synchronously. The loop writes only its own two tables: it
- * never changes ticket status/lock_version, never writes ticket_audit and never calls G2/G3.
+ * existing Docker sandbox validation synchronously. The loop itself writes only its own two tables
+ * (patch_repair_loop / patch_repair_round); per-round patch, validation and test-quality rows go
+ * through the existing generation/validation/test-quality services. It never changes ticket
+ * status/lock_version, never writes ticket_audit and never calls G2/G3.
  * Rounds are capped by deterministic code (maxAutoRepairRounds, default 3); sandbox unavailability
  * stops the loop before any LLM call and never falls back to host execution.
  */
@@ -60,13 +63,11 @@ public class PatchRepairService {
 
     public static final String ROUND_PENDING = "PENDING";
     public static final String ROUND_GENERATING = "GENERATING";
-    public static final String ROUND_VALIDATING = "VALIDATING";
     public static final String ROUND_PASSED = "PASSED";
     public static final String ROUND_FAILED = "FAILED";
 
     public static final String STAGE_GENERATION = "GENERATION";
     public static final String STAGE_VALIDATION = "VALIDATION";
-    public static final String STAGE_INFRA = "INFRA";
 
     public static final String ERR_REPAIR_ROUNDS_EXHAUSTED = "REPAIR_ROUNDS_EXHAUSTED";
     public static final String ERR_LLM_BUDGET_EXCEEDED = "LLM_BUDGET_EXCEEDED";
@@ -78,6 +79,7 @@ public class PatchRepairService {
 
     private static final int MAX_ERROR_CHARS = 500;
     private static final int MAX_SUMMARY_CHARS = 500;
+    private static final int LLM_CALLS_PER_ROUND = 2;
 
     private final TicketService ticketService;
     private final BugTicketMapper ticketMapper;
@@ -166,7 +168,22 @@ public class PatchRepairService {
             loop.setStatus(LOOP_PENDING);
             loop.setMaxRounds(maxRounds);
             loop.setRoundsUsed(0);
-            loopMapper.insert(loop);
+            try {
+                loopMapper.insert(loop);
+            } catch (DuplicateKeyException e) {
+                // Another instance won the race on UNIQUE (ticket_id, task_id, initial_patch_id):
+                // stay idempotent instead of returning 500.
+                PatchRepairLoop concurrent = loopMapper.findByInitialPatch(ticketId,
+                        resolved.task().getId(), resolved.patch().getId());
+                if (concurrent == null) {
+                    concurrent = loopMapper.findLatestByTicketAndTask(ticketId, resolved.task().getId());
+                }
+                if (concurrent != null) {
+                    return trajectory(ticket, resolved, concurrent);
+                }
+                throw new BizException(ErrorCode.PATCH_REPAIR_NOT_ALLOWED,
+                        "自动修复循环已由其他实例创建，请稍后查询轨迹");
+            }
             Long loopId = loop.getId();
             try {
                 patchExecutor.execute(() -> runLoop(loopId));
@@ -233,7 +250,7 @@ public class PatchRepairService {
                             LocalDateTime.now());
                     return;
                 }
-                if (totalLlmCalls >= loop.getMaxRounds() * 2) {
+                if (totalLlmCalls >= maxLlmCalls(loop)) {
                     finishLoop(loop, LOOP_FAILED, roundsUsed, sourcePatch, sourceValidationId,
                             ERR_LLM_BUDGET_EXCEEDED,
                             clip("自动修复 LLM 调用达到上限（最多 " + loop.getMaxRounds() + " 轮 × 每轮 2 次 chat()）",
@@ -270,12 +287,12 @@ public class PatchRepairService {
                             new PatchPromptBuilder.RepairContext(roundNo, summary, feedback,
                                     sourcePatch.getDiffText()));
                 } catch (RuntimeException e) {
+                    String generationError = safeMessage("修复补丁生成异常：" + failureText(e));
                     roundMapper.markFinished(roundId, ROUND_FAILED, STAGE_GENERATION, null, null, null,
                             null, null, null, null, null, 0, ERR_PATCH_REPAIR_ERROR,
-                            clip("修复补丁生成异常：" + failureText(e), MAX_ERROR_CHARS), LocalDateTime.now());
+                            generationError, LocalDateTime.now());
                     finishLoop(loop, LOOP_FAILED, roundsUsed, sourcePatch, sourceValidationId,
-                            ERR_PATCH_REPAIR_ERROR, clip("修复补丁生成异常：" + failureText(e), MAX_ERROR_CHARS),
-                            LocalDateTime.now());
+                            ERR_PATCH_REPAIR_ERROR, generationError, LocalDateTime.now());
                     return;
                 }
                 int calls = Math.max(0, outcome.llmCalls());
@@ -284,7 +301,7 @@ public class PatchRepairService {
                 Long generatedId = generated == null ? null : generated.getId();
                 Integer generatedVersion = generated == null ? null : generated.getVersion();
                 String modelName = generated == null ? null : generated.getModelName();
-                if (calls > 2 || totalLlmCalls > loop.getMaxRounds() * 2) {
+                if (calls > LLM_CALLS_PER_ROUND || totalLlmCalls > maxLlmCalls(loop)) {
                     // Deterministic budget guard: at most 2 chat() calls per round and 2 * maxRounds
                     // overall. If a generation ever exceeds this, stop immediately without validation.
                     roundMapper.markFinished(roundId, ROUND_FAILED, STAGE_GENERATION, generatedId, generatedVersion,
@@ -302,13 +319,13 @@ public class PatchRepairService {
                     String errorCode = generated == null ? "PATCH_FAILED" : generated.getErrorCode();
                     String errorMessage = generated == null ? "修复补丁生成结果缺失" : generated.getErrorMessage();
                     roundMapper.markFinished(roundId, ROUND_FAILED, STAGE_GENERATION, generatedId, generatedVersion,
-                            modelName, null, null, null, null, null, calls, errorCode,
-                            clip(errorMessage, MAX_ERROR_CHARS), LocalDateTime.now());
+                            modelName, null, null, null, null, null, calls, safeCode(errorCode),
+                            safeMessage(errorMessage), LocalDateTime.now());
                     roundsUsed = roundNo;
                     loopMapper.updateRoundsUsed(loopId, roundsUsed);
                     boolean retryable = isRetryableGenerationError(errorCode);
                     if (retryable && roundNo < loop.getMaxRounds()
-                            && totalLlmCalls < loop.getMaxRounds() * 2) {
+                            && totalLlmCalls < maxLlmCalls(loop)) {
                         sourcePatch = generated;
                         sourceValidationId = null;
                         continue;
@@ -316,14 +333,20 @@ public class PatchRepairService {
                     if (retryable) {
                         finishLoop(loop, LOOP_EXHAUSTED, roundsUsed, generated, null,
                                 ERR_REPAIR_ROUNDS_EXHAUSTED,
-                                clip("已达最大自动修复轮次 " + loop.getMaxRounds() + "，最终生成失败："
-                                        + errorCode, MAX_ERROR_CHARS), LocalDateTime.now());
+                                safeMessage("已达最大自动修复轮次 " + loop.getMaxRounds() + "，最终生成失败："
+                                        + errorCode), LocalDateTime.now());
                     } else {
                         finishLoop(loop, LOOP_FAILED, roundsUsed, generated, null,
                                 errorCode == null || errorCode.isBlank() ? "PATCH_REPAIR_FAILED" : errorCode,
-                                clip(errorMessage, MAX_ERROR_CHARS), LocalDateTime.now());
+                                safeMessage(errorMessage), LocalDateTime.now());
                     }
                     return;
+                }
+                // Generation succeeded: persist the generated patch/version/model/call count and
+                // move the round to VALIDATING before the sandbox validation starts.
+                int validating = roundMapper.markGenerated(roundId, generatedId, generatedVersion, modelName, calls);
+                if (validating != 1) {
+                    log.warn("Patch repair round {} was not marked VALIDATING (updated={})", roundId, validating);
                 }
 
                 SandboxValidationView validation;
@@ -331,22 +354,24 @@ public class PatchRepairService {
                     validation = validationService.validateForRepair(generated.getId());
                 } catch (BizException e) {
                     String code = e.errorCode() == null ? ERR_SANDBOX_UNAVAILABLE : e.errorCode().name();
+                    String message = safeMessage(e.getMessage());
                     roundMapper.markFinished(roundId, ROUND_FAILED, STAGE_VALIDATION, generatedId, generatedVersion,
-                            modelName, null, null, null, null, null, calls, code,
-                            clip(e.getMessage(), MAX_ERROR_CHARS), LocalDateTime.now());
+                            modelName, null, null, null, null, null, calls, safeCode(code),
+                            message, LocalDateTime.now());
                     roundsUsed = roundNo;
                     loopMapper.updateRoundsUsed(loopId, roundsUsed);
                     finishLoop(loop, LOOP_FAILED, roundsUsed, generated, null, code,
-                            clip(e.getMessage(), MAX_ERROR_CHARS), LocalDateTime.now());
+                            message, LocalDateTime.now());
                     return;
                 } catch (RuntimeException e) {
+                    String message = safeMessage("沙箱验证异常：" + failureText(e));
                     roundMapper.markFinished(roundId, ROUND_FAILED, STAGE_VALIDATION, generatedId, generatedVersion,
                             modelName, null, null, null, null, null, calls, "SANDBOX_ERROR",
-                            clip("沙箱验证异常：" + failureText(e), MAX_ERROR_CHARS), LocalDateTime.now());
+                            message, LocalDateTime.now());
                     roundsUsed = roundNo;
                     loopMapper.updateRoundsUsed(loopId, roundsUsed);
                     finishLoop(loop, LOOP_FAILED, roundsUsed, generated, null, "SANDBOX_ERROR",
-                            clip("沙箱验证异常：" + failureText(e), MAX_ERROR_CHARS), LocalDateTime.now());
+                            message, LocalDateTime.now());
                     return;
                 }
                 TestQualitySummaryView qualityAfter = safeQuality(validation.id());
@@ -359,12 +384,14 @@ public class PatchRepairService {
                 String failureStage = passed ? null : STAGE_VALIDATION;
                 String validationErrorCode = validation.errorCode();
                 String validationErrorMessage = validation.errorMessage();
+                String safeValidationErrorCode = safeCode(validationErrorCode);
+                String safeValidationErrorMessage = safeMessage(validationErrorMessage);
                 roundMapper.markFinished(roundId, roundStatus, failureStage, generatedId, generatedVersion,
-                        modelName, validation.id(), validationStatus, validationErrorCode,
-                        clip(validationErrorMessage, MAX_ERROR_CHARS), qualityId, calls,
+                        modelName, validation.id(), validationStatus, safeValidationErrorCode,
+                        safeValidationErrorMessage, qualityId, calls,
                         passed ? null : (validationErrorCode == null || validationErrorCode.isBlank()
-                                ? validationStatus : validationErrorCode),
-                        passed ? null : clip(validationErrorMessage, MAX_ERROR_CHARS), LocalDateTime.now());
+                                ? validationStatus : safeValidationErrorCode),
+                        passed ? null : safeValidationErrorMessage, LocalDateTime.now());
                 roundsUsed = roundNo;
                 loopMapper.updateRoundsUsed(loopId, roundsUsed);
                 if (passed) {
@@ -380,16 +407,16 @@ public class PatchRepairService {
                 if (retryable) {
                     finishLoop(loop, LOOP_EXHAUSTED, roundsUsed, generated, validation.id(),
                             ERR_REPAIR_ROUNDS_EXHAUSTED,
-                            clip("已达最大自动修复轮次 " + loop.getMaxRounds() + "，最终验证状态："
+                            safeMessage("已达最大自动修复轮次 " + loop.getMaxRounds() + "，最终验证状态："
                                     + validationStatus + (validationErrorMessage == null ? ""
-                                    : "（" + validationErrorMessage + "）"), MAX_ERROR_CHARS),
+                                    : "（" + validationErrorMessage + "）")),
                             LocalDateTime.now());
                     return;
                 }
                 String code = validationErrorCode == null || validationErrorCode.isBlank()
                         ? validationStatus : validationErrorCode;
                 finishLoop(loop, LOOP_FAILED, roundsUsed, generated, validation.id(), code,
-                        clip(validationErrorMessage, MAX_ERROR_CHARS), LocalDateTime.now());
+                        safeValidationErrorMessage, LocalDateTime.now());
                 return;
             }
             finishLoop(loop, LOOP_EXHAUSTED, roundsUsed, sourcePatch, sourceValidationId,
@@ -397,7 +424,7 @@ public class PatchRepairService {
         } catch (RuntimeException e) {
             log.error("Patch repair loop {} crashed with {}", loopId, e.getClass().getName());
             finishLoop(loop, LOOP_FAILED, roundsUsed, sourcePatch, sourceValidationId, ERR_PATCH_REPAIR_ERROR,
-                    clip("自动修复循环异常：" + failureText(e), MAX_ERROR_CHARS), LocalDateTime.now());
+                    safeMessage("自动修复循环异常：" + failureText(e)), LocalDateTime.now());
         }
     }
 
@@ -405,12 +432,18 @@ public class PatchRepairService {
                             Long finalValidationId, String errorCode, String errorMessage, LocalDateTime now) {
         Long patchId = finalPatch == null ? null : finalPatch.getId();
         Integer patchVersion = finalPatch == null ? null : finalPatch.getVersion();
+        String maskedCode = safeCode(errorCode);
+        String maskedMessage = safeMessage(errorMessage);
         int updated = loopMapper.finish(loop.getId(), status, roundsUsed, patchId, patchVersion, finalValidationId,
-                clip(errorCode, 40), clip(errorMessage, MAX_ERROR_CHARS), now);
+                maskedCode, maskedMessage, now);
         if (updated == 1) {
             log.info("Patch repair loop {} finished: status={}, roundsUsed={}, finalPatchId={}, errorCode={}",
-                    loop.getId(), status, roundsUsed, patchId, errorCode);
+                    loop.getId(), status, roundsUsed, patchId, maskedCode);
         }
+    }
+
+    private static int maxLlmCalls(PatchRepairLoop loop) {
+        return loop.getMaxRounds() * LLM_CALLS_PER_ROUND;
     }
 
     private Trigger evaluateTrigger(BugTicket ticket, Resolved resolved) {
@@ -631,6 +664,16 @@ public class PatchRepairService {
     private static String failureText(RuntimeException e) {
         String message = e.getMessage();
         return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
+    }
+
+    /** Masks and bounds a persisted error message (fail-closed via the feedback builder). */
+    private String safeMessage(String raw) {
+        return clip(feedbackBuilder.sanitize(raw), MAX_ERROR_CHARS);
+    }
+
+    /** Bounds an internal error code (codes are fixed identifiers, not free text). */
+    private static String safeCode(String raw) {
+        return clip(raw, 40);
     }
 
     private static String clip(String value, int max) {

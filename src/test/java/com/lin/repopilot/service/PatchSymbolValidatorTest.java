@@ -77,6 +77,31 @@ class PatchSymbolValidatorTest {
     }
 
     @Test
+    void rejectsNewCallWithSameNameAsExistingJreCallButUnresolvableReceiver() {
+        String base = "package a;\npublic class A {\n    void f() {\n        String s = \"a\";\n"
+                + "        int n = s.length();\n    }\n}\n";
+        String edited = base.replace("int n = s.length();",
+                "int n = s.length();\n        int m = unknownThing.length();");
+
+        List<String> reasons = validator.validate(base, edited, JOB_ID);
+
+        assertEquals(1, reasons.size(), reasons.toString());
+        assertTrue(reasons.get(0).contains("length"));
+    }
+
+    @Test
+    void rejectsReplacementCallWithSameNameButUnresolvableReceiver() {
+        String base = "package a;\npublic class A {\n    void f() {\n        String s = \"a\";\n"
+                + "        int n = s.length();\n    }\n}\n";
+        String edited = base.replace("s.length()", "unknownThing.length()");
+
+        List<String> reasons = validator.validate(base, edited, JOB_ID);
+
+        assertEquals(1, reasons.size(), reasons.toString());
+        assertTrue(reasons.get(0).contains("length"));
+    }
+
+    @Test
     void rejectsEditsAddingMoreThanThirtyNewCalls() {
         StringBuilder calls = new StringBuilder("old();\n");
         for (int i = 0; i < 31; i++) {

@@ -381,7 +381,10 @@ public class PatchGenerationService {
             inputs.add(new PatchPromptBuilder.FileInput(file.path(), file.content(), file.ranges()));
             contents.put(file.path(), file.content());
         }
-        PatchPromptBuilder.RuntimeEvidenceInput runtimeInput = loadRuntimeEvidence(task.getId());
+        // Runtime evidence is injected only for Phase 15 automatic repair rounds; the ordinary
+        // first-version generation path keeps its pre-Phase-15 prompt (no runtime evidence).
+        PatchPromptBuilder.RuntimeEvidenceInput runtimeInput = repairContext == null
+                ? null : loadRuntimeEvidence(task.getId());
         PatchPromptBuilder.PromptText prompt = promptBuilder.build(report, inputs, cfg, runtimeInput,
                 repairContext);
         int allowedFormatRepairs = maxFormatRepairs < 0
