@@ -79,8 +79,8 @@ class SandboxCommandBuilderTest {
 
     @Test
     void convertsWindowsPathsAndRejectsCommaInMountPath() {
-        assertEquals("C:/Users/demo/.m2/repository",
-                SandboxCommandBuilder.dockerPath(Path.of("C:/Users/demo/.m2/repository")));
+        Path fixture = Path.of("C:/Users/demo/.m2/repository").toAbsolutePath().normalize();
+        assertEquals(fixture.toString().replace('\\', '/'), SandboxCommandBuilder.dockerPath(fixture));
         SandboxRunRequest bad = new SandboxRunRequest(1L, Path.of("C:/a,b"), "x", "docker", "img:17",
                 Path.of("C:/Users/demo/.m2/repository"), 1024, 1, 128, 64, 256, 20, 120, 180, 360, 12000);
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
