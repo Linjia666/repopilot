@@ -67,7 +67,7 @@ cd frontend && npm run build
 
 ## 项目状态
 
-- 后端全量 **694** 测试通过（`-Xmx512m`、不 clean、不并行，旧 617 条零删改）；前端 `npm run build` 通过；已推送基线 `aa15e3e` 的 GitHub Actions `backend` 与 `frontend` 双绿（run `52665020139`）。本期改动仍在工作树未提交，未宣称新提交 CI 通过。
+- 后端全量 **694** 测试通过（`-Xmx512m`、不 clean、不并行，旧 617 条零删改）；前端 `npm run build` 通过；已推送基线 `f4b5d2f` 的 GitHub Actions `backend` 与 `frontend` 双绿（run `52933094950`）。
 - Phase 15 实机：工单 #23 自动修复循环 3 轮均 `COMPILE_FAILED`，终态 `EXHAUSTED`，**模型修复成功率 0/3 轮（0/1 案例）**；工单保持 `FIXING`，G2 正确拦截批准（`canApprove=false`，无豁免），未自动批准/交付、不回写业务仓库。
 - 第 16 期「补丁 PR 创建与 CI 状态回写（G4）」已实现并实机闭环（2026-12-30）：演示仓库 `Linjia666/repopilot-phase16-demo` 工单 #24 由 `glm-4-flash` 调查定位根因，模型首版补丁因片段空白 `NO_VALID_EDITS` 失败后改用如实标注的 `manual-phase16-demo` 人工构造补丁经真实 Docker 沙箱 `PASSED`（5/5），G2 批准、G3 交付后创建 PR #1（提交 `c5aa86d`，非 force），GitHub Actions CI 转绿后手动刷新 `ciStatus=SUCCESS`；409/403/503/同名分支/幂等/后端不可达负向已实测或标注单测范围；生产恢复确认仍未实现。
 
