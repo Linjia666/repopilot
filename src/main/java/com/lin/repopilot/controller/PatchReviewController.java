@@ -8,11 +8,13 @@ import com.lin.repopilot.model.dto.PatchReviewRequest;
 import com.lin.repopilot.model.dto.PatchReviewView;
 import com.lin.repopilot.model.dto.TicketPatchReviewView;
 import com.lin.repopilot.service.PatchDeliveryService;
+import com.lin.repopilot.security.CurrentUser;
 import com.lin.repopilot.service.PatchReviewService;
 import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,10 +52,13 @@ public class PatchReviewController {
     }
 
     @PostMapping("/patch-review")
+    @PreAuthorize("hasAnyRole('REVIEWER','ADMIN')")
     public ApiResponse<TicketPatchReviewView> review(
             @PathVariable Long id,
             @RequestBody(required = false) PatchReviewRequest request) {
-        return ApiResponse.ok(reviewService.review(id, request));
+        PatchReviewRequest resolved = request == null ? null
+                : new PatchReviewRequest(request.decision(), CurrentUser.resolve(request.reviewer()), request.reason());
+        return ApiResponse.ok(reviewService.review(id, resolved));
     }
 
     @GetMapping("/patch-delivery")
@@ -62,10 +67,13 @@ public class PatchReviewController {
     }
 
     @PostMapping("/patch-delivery")
+    @PreAuthorize("hasAnyRole('REVIEWER','ADMIN')")
     public ApiResponse<TicketPatchReviewView> deliver(
             @PathVariable Long id,
             @RequestBody(required = false) PatchDeliveryRequest request) {
-        return ApiResponse.ok(deliveryService.deliver(id, request));
+        PatchDeliveryRequest resolved = request == null ? null
+                : new PatchDeliveryRequest(CurrentUser.resolve(request.deliveredBy()));
+        return ApiResponse.ok(deliveryService.deliver(id, resolved));
     }
 
     @GetMapping("/patch-delivery/download")

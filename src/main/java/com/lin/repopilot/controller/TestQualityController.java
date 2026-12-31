@@ -4,6 +4,7 @@ import com.lin.repopilot.common.ApiResponse;
 import com.lin.repopilot.model.dto.TestQualityBaselineRequest;
 import com.lin.repopilot.model.dto.TestQualitySummaryView;
 import com.lin.repopilot.service.TestQualityService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +28,7 @@ public class TestQualityController {
     }
 
     @PostMapping("/test-quality/baseline")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<TestQualitySummaryView> baseline(@PathVariable Long validationId,
             @RequestBody(required = false) TestQualityBaselineRequest request) {
         Long baselineId = request == null ? null : request.baselineValidationId();

@@ -94,7 +94,7 @@
 
     <el-dialog v-model="createVisible" title="新建缺陷工单" width="760px" :close-on-click-modal="false">
       <el-alert
-        title="堆栈日志、描述等文本按不可信数据处理：入库前会清理控制字符并对密钥脱敏；操作者为本地受信标识，并非登录认证身份。"
+        title="堆栈日志、描述等文本按不可信数据处理：入库前会清理控制字符并对密钥脱敏；提交人与操作者身份取自当前登录用户，由服务端强制校验。"
         type="info"
         :closable="false"
         show-icon
@@ -170,7 +170,7 @@
           <el-input v-model="form.environment" placeholder="环境，如 prod / gray" style="width: 48%" />
         </el-form-item>
         <el-form-item label="提交人" required>
-          <el-input v-model="form.reporter" placeholder="本地操作者标识（非登录认证）" style="width: 260px" />
+          <el-input :model-value="currentUsername()" readonly style="width: 260px" />
         </el-form-item>
         <el-form-item label="负责人">
           <el-input v-model="form.assignee" placeholder="可选" style="width: 260px" />
@@ -190,6 +190,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listRepositories, listSnapshots } from '../api/repositories'
 import { createTicket, listTickets } from '../api/tickets'
+import { currentUsername } from '../stores/auth'
 import type {
   RepositoryView,
   SnapshotView,
@@ -316,7 +317,7 @@ function openCreate() {
   form.stackLog = ''
   form.traceId = ''
   form.environment = ''
-  form.reporter = localStorage.getItem('repopilot.operator') ?? ''
+  form.reporter = currentUsername()
   form.assignee = ''
   snapshots.value = []
   createVisible.value = true
@@ -347,7 +348,6 @@ async function submitCreate() {
       reporter: form.reporter,
       assignee: form.assignee
     })
-    localStorage.setItem('repopilot.operator', form.reporter.trim())
     createVisible.value = false
     ElMessage.success(`工单 ${created.ticketNo} 已创建`)
     router.push(`/tickets/${created.id}`)

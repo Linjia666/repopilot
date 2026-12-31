@@ -12,11 +12,13 @@ import com.lin.repopilot.model.dto.PageView;
 import com.lin.repopilot.model.dto.UpsertEventServiceMappingRequest;
 import com.lin.repopilot.model.entity.EventServiceMapping;
 import com.lin.repopilot.mapper.EventServiceMappingMapper;
+import com.lin.repopilot.security.CurrentUser;
 import com.lin.repopilot.service.EventIngestAuth;
 import com.lin.repopilot.service.EventIngestService;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -69,6 +71,7 @@ public class EventController {
     }
 
     @PostMapping("/api/events/{id:[0-9]+}/retry")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<EventDetailView> retry(@PathVariable Long id) {
         return ApiResponse.ok(eventService.retry(id));
     }
@@ -79,12 +82,17 @@ public class EventController {
     }
 
     @PostMapping("/api/events/service-mappings")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<EventServiceMappingView> createMapping(
             @RequestBody(required = false) UpsertEventServiceMappingRequest request) {
-        return ApiResponse.ok(eventService.upsertMapping(request));
+        UpsertEventServiceMappingRequest resolved = request == null ? null
+                : new UpsertEventServiceMappingRequest(request.serviceName(), request.repositoryId(),
+                        request.snapshotId(), CurrentUser.resolve(request.operator()), request.enabled());
+        return ApiResponse.ok(eventService.upsertMapping(resolved));
     }
 
     @PutMapping("/api/events/service-mappings/{id:[0-9]+}")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<EventServiceMappingView> updateMapping(
             @PathVariable Long id, @RequestBody(required = false) UpsertEventServiceMappingRequest request) {
         EventServiceMapping existing = mappingMapper.findById(id);
@@ -99,8 +107,8 @@ public class EventController {
             throw new BizException(ErrorCode.INVALID_PARAMETER, "不能修改已登记的服务名");
         }
         UpsertEventServiceMappingRequest resolved = new UpsertEventServiceMappingRequest(
-                existing.getServiceName(), request.repositoryId(), request.snapshotId(), request.operator(),
-                request.enabled());
+                existing.getServiceName(), request.repositoryId(), request.snapshotId(),
+                CurrentUser.resolve(request.operator()), request.enabled());
         return ApiResponse.ok(eventService.upsertMapping(resolved));
     }
 }

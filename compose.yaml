@@ -47,6 +47,8 @@ services:
       REPOPILOT_INGEST_TOKEN: ${REPOPILOT_INGEST_TOKEN:-}
       REPOPILOT_RUNTIME_RETENTION_DAYS: ${REPOPILOT_RUNTIME_RETENTION_DAYS:-7}
       REPOPILOT_RUNTIME_PULL_URL: ${REPOPILOT_RUNTIME_PULL_URL:-}
+      REPOPILOT_ADMIN_USERNAME: ${REPOPILOT_ADMIN_USERNAME:-}
+      REPOPILOT_ADMIN_PASSWORD: ${REPOPILOT_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8084}:8083"
     volumes:
@@ -55,7 +57,7 @@ services:
       mysql:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8083/api/tickets?page=1&size=1' > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/api/health > /dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12

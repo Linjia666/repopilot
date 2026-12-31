@@ -4,9 +4,11 @@ import com.lin.repopilot.common.ApiResponse;
 import com.lin.repopilot.model.dto.PullRequestCreateOutcome;
 import com.lin.repopilot.model.dto.PullRequestRequest;
 import com.lin.repopilot.model.dto.TicketPullRequestView;
+import com.lin.repopilot.security.CurrentUser;
 import com.lin.repopilot.service.TicketPullRequestService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,18 +38,24 @@ public class TicketPullRequestController {
     }
 
     @PostMapping("/pull-request")
+    @PreAuthorize("hasAnyRole('REVIEWER','ADMIN')")
     public ResponseEntity<ApiResponse<TicketPullRequestView>> create(
             @PathVariable Long id,
             @RequestBody(required = false) PullRequestRequest request) {
-        PullRequestCreateOutcome outcome = service.create(id, request);
+        PullRequestRequest resolved = request == null ? null
+                : new PullRequestRequest(CurrentUser.resolve(request.requestedBy()));
+        PullRequestCreateOutcome outcome = service.create(id, resolved);
         HttpStatus status = outcome.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(ApiResponse.ok(outcome.view()));
     }
 
     @PostMapping("/pull-request/refresh")
+    @PreAuthorize("hasAnyRole('REVIEWER','ADMIN')")
     public ApiResponse<TicketPullRequestView> refresh(
             @PathVariable Long id,
             @RequestBody(required = false) PullRequestRequest request) {
-        return ApiResponse.ok(service.refresh(id, request));
+        PullRequestRequest resolved = request == null ? null
+                : new PullRequestRequest(CurrentUser.resolve(request.requestedBy()));
+        return ApiResponse.ok(service.refresh(id, resolved));
     }
 }

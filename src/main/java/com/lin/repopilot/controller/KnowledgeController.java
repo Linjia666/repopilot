@@ -7,7 +7,9 @@ import com.lin.repopilot.model.dto.PageView;
 import com.lin.repopilot.model.dto.PublishKnowledgeRequest;
 import com.lin.repopilot.model.dto.SimilarKnowledgeView;
 import com.lin.repopilot.model.dto.UpdateKnowledgeRequest;
+import com.lin.repopilot.security.CurrentUser;
 import com.lin.repopilot.service.KnowledgeService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +33,7 @@ public class KnowledgeController {
     }
 
     @PostMapping("/api/tickets/{ticketId}/knowledge-draft")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<KnowledgeEntryView> ensureDraft(@PathVariable Long ticketId) {
         return ApiResponse.ok(knowledgeService.ensureDraftFromResolvedTicket(ticketId));
     }
@@ -66,14 +69,22 @@ public class KnowledgeController {
     }
 
     @PutMapping("/api/knowledge-entries/{id:[0-9]+}")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<KnowledgeEntryView> update(@PathVariable Long id,
             @RequestBody(required = false) UpdateKnowledgeRequest request) {
-        return ApiResponse.ok(knowledgeService.updateDraft(id, request));
+        UpdateKnowledgeRequest resolved = request == null ? null
+                : new UpdateKnowledgeRequest(request.title(), request.rootCause(), request.fixSummary(),
+                        request.verificationSummary(), CurrentUser.resolve(request.editedBy()),
+                        request.lockVersion());
+        return ApiResponse.ok(knowledgeService.updateDraft(id, resolved));
     }
 
     @PostMapping("/api/knowledge-entries/{id:[0-9]+}/publish")
+    @PreAuthorize("hasAnyRole('REVIEWER','ADMIN')")
     public ApiResponse<KnowledgeEntryView> publish(@PathVariable Long id,
             @RequestBody(required = false) PublishKnowledgeRequest request) {
-        return ApiResponse.ok(knowledgeService.publish(id, request));
+        PublishKnowledgeRequest resolved = request == null ? null
+                : new PublishKnowledgeRequest(CurrentUser.resolve(request.operator()), request.lockVersion());
+        return ApiResponse.ok(knowledgeService.publish(id, resolved));
     }
 }

@@ -45,6 +45,8 @@ class FlywayMigrationTest {
     private static final String SCHEMA_PREFIX = "repopilot_flyway_";
     private static final String REAL_SCHEMA = "repopilot";
     private static final int EXPECTED_TABLE_COUNT = 38;
+    private static final int EXPECTED_TOTAL_TABLE_COUNT = 39;
+    private static final int EXPECTED_MIGRATION_COUNT = 2;
     private static final String USER = "root";
     private static final String HOST = "127.0.0.1";
     private static final int PORT = 3306;
@@ -87,16 +89,21 @@ class FlywayMigrationTest {
 
             MigrateResult result = flyway().migrate();
 
-            assertEquals(1, result.migrationsExecuted);
+            assertEquals(EXPECTED_MIGRATION_COUNT, result.migrationsExecuted);
             assertEquals("1", result.migrations.get(0).version);
+            assertEquals("2", result.migrations.get(1).version);
             Set<String> tables = businessTables(connection);
-            assertEquals(EXPECTED_TABLE_COUNT, tables.size());
+            assertEquals(EXPECTED_TOTAL_TABLE_COUNT, tables.size());
             assertTrue(tables.contains("ticket_pull_request"));
+            assertTrue(tables.contains("app_user"));
             List<Map<String, Object>> history = history(connection);
-            assertEquals(1, history.size());
+            assertEquals(EXPECTED_MIGRATION_COUNT, history.size());
             assertEquals("1", history.get(0).get("version"));
             assertEquals("SQL", history.get(0).get("type"));
+            assertEquals("2", history.get(1).get("version"));
+            assertEquals("SQL", history.get(1).get("type"));
             assertTrue(isSuccess(history.get(0).get("success")));
+            assertTrue(isSuccess(history.get(1).get("success")));
             flyway().validate();
         }
     }
@@ -142,17 +149,22 @@ class FlywayMigrationTest {
 
             MigrateResult result = flyway().migrate();
 
-            assertEquals(1, result.migrationsExecuted);
+            assertEquals(EXPECTED_MIGRATION_COUNT, result.migrationsExecuted);
             List<Map<String, Object>> history = history(connection);
-            assertEquals(2, history.size());
+            assertEquals(3, history.size());
             assertEquals("0", history.get(0).get("version"));
             assertEquals("BASELINE", history.get(0).get("type"));
             assertEquals("1", history.get(1).get("version"));
             assertEquals("SQL", history.get(1).get("type"));
+            assertEquals("2", history.get(2).get("version"));
+            assertEquals("SQL", history.get(2).get("type"));
             assertTrue(isSuccess(history.get(0).get("success")));
             assertTrue(isSuccess(history.get(1).get("success")));
-            assertEquals(EXPECTED_TABLE_COUNT, businessTables(connection).size());
-            assertEquals(rowsBefore, rowCounts(connection));
+            assertTrue(isSuccess(history.get(2).get("success")));
+            assertEquals(EXPECTED_TOTAL_TABLE_COUNT, businessTables(connection).size());
+            Map<String, Long> rowsAfter = rowCounts(connection);
+            assertEquals(0L, rowsAfter.remove("app_user"));
+            assertEquals(rowsBefore, rowsAfter);
             try (Statement s = connection.createStatement();
                  ResultSet rs = s.executeQuery(
                          "SELECT full_name FROM repository WHERE owner = 'legacy-owner'")) {
@@ -167,10 +179,10 @@ class FlywayMigrationTest {
     void repeatedMigrateIsNoOp() throws Exception {
         try (Connection connection = connect()) {
             MigrateResult first = flyway().migrate();
-            assertEquals(1, first.migrationsExecuted);
+            assertEquals(EXPECTED_MIGRATION_COUNT, first.migrationsExecuted);
             List<Map<String, Object>> historyAfterFirst = history(connection);
             Map<String, Long> rowsAfterFirst = rowCounts(connection);
-            assertEquals(1, historyAfterFirst.size());
+            assertEquals(EXPECTED_MIGRATION_COUNT, historyAfterFirst.size());
 
             MigrateResult second = flyway().migrate();
 
@@ -188,7 +200,9 @@ class FlywayMigrationTest {
             flyway().migrate();
 
             Set<String> tables = businessTables(connection);
-            assertEquals(expected.keySet(), tables);
+            assertEquals(EXPECTED_TOTAL_TABLE_COUNT, tables.size());
+            assertTrue(tables.containsAll(expected.keySet()));
+            assertTrue(tables.contains("app_user"));
             for (Map.Entry<String, List<ColumnDef>> entry : expected.entrySet()) {
                 List<ColumnDef> actualColumns = new ArrayList<>();
                 try (PreparedStatement ps = connection.prepareStatement(

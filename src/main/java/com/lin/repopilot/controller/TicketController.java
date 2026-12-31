@@ -14,10 +14,12 @@ import com.lin.repopilot.model.dto.TicketDetailView;
 import com.lin.repopilot.model.dto.TicketSummaryView;
 import com.lin.repopilot.model.dto.UpdateTicketRequest;
 import com.lin.repopilot.service.TicketService;
+import com.lin.repopilot.security.CurrentUser;
 import com.lin.repopilot.service.TicketWorkflowService;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,9 +43,15 @@ public class TicketController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ResponseEntity<ApiResponse<TicketDetailView>> create(
             @RequestBody(required = false) CreateTicketRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(ticketService.createTicket(request)));
+        CreateTicketRequest resolved = request == null ? null : new CreateTicketRequest(
+                request.repositoryId(), request.snapshotId(), request.commitSha(), request.title(),
+                request.description(), request.priority(), request.bugType(), request.stackLog(),
+                request.traceId(), request.environment(), CurrentUser.resolve(request.reporter()),
+                request.assignee());
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(ticketService.createTicket(resolved)));
     }
 
     @GetMapping
@@ -64,44 +72,62 @@ public class TicketController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<TicketDetailView> update(@PathVariable Long id,
                                                 @RequestBody(required = false) UpdateTicketRequest request) {
-        return ApiResponse.ok(ticketService.updateTicket(id, request));
+        UpdateTicketRequest resolved = request == null ? null : new UpdateTicketRequest(
+                request.repositoryId(), request.snapshotId(), request.commitSha(), request.title(),
+                request.description(), request.priority(), request.bugType(), request.stackLog(),
+                request.traceId(), request.environment(), request.assignee(),
+                CurrentUser.resolve(request.operator()), request.lockVersion());
+        return ApiResponse.ok(ticketService.updateTicket(id, resolved));
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<Void> delete(@PathVariable Long id,
                                     @RequestParam(name = "operator", required = false) String operator) {
-        workflowService.deleteTicket(id, operator);
+        workflowService.deleteTicket(id, CurrentUser.resolve(operator));
         return ApiResponse.ok(null);
     }
 
     @PostMapping("/{id}/start-investigation")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<TicketDetailView> startInvestigation(@PathVariable Long id,
                                                             @RequestBody(required = false) TicketActionRequest request) {
-        workflowService.startInvestigation(id, request == null ? null : request.operator());
+        String actor = CurrentUser.resolve(request == null ? null : request.operator());
+        workflowService.startInvestigation(id, actor);
         return ApiResponse.ok(ticketService.getTicket(id));
     }
 
     @PostMapping("/{id}/confirm-root-cause")
+    @PreAuthorize("hasAnyRole('REVIEWER','ADMIN')")
     public ApiResponse<TicketDetailView> confirmRootCause(
             @PathVariable Long id,
             @RequestBody(required = false) ConfirmRootCauseRequest request) {
-        workflowService.confirmRootCause(id, request);
+        ConfirmRootCauseRequest resolved = request == null ? null
+                : new ConfirmRootCauseRequest(CurrentUser.resolve(request.reviewer()), request.comment());
+        workflowService.confirmRootCause(id, resolved);
         return ApiResponse.ok(ticketService.getTicket(id));
     }
 
     @PostMapping("/{id}/reinvestigate")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<TicketDetailView> reinvestigate(@PathVariable Long id,
                                                         @RequestBody(required = false) ReinvestigateRequest request) {
-        workflowService.reinvestigate(id, request);
+        ReinvestigateRequest resolved = request == null ? null
+                : new ReinvestigateRequest(CurrentUser.resolve(request.operator()), request.reason());
+        workflowService.reinvestigate(id, resolved);
         return ApiResponse.ok(ticketService.getTicket(id));
     }
 
     @PostMapping("/{id}/reject")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ApiResponse<TicketDetailView> reject(@PathVariable Long id,
                                                 @RequestBody(required = false) RejectTicketRequest request) {
-        workflowService.reject(id, request);
+        RejectTicketRequest resolved = request == null ? null
+                : new RejectTicketRequest(CurrentUser.resolve(request.operator()), request.reason());
+        workflowService.reject(id, resolved);
         return ApiResponse.ok(ticketService.getTicket(id));
     }
 
@@ -111,11 +137,14 @@ public class TicketController {
     }
 
     @PostMapping("/{id}/comments")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ResponseEntity<ApiResponse<TicketCommentView>> addComment(
             @PathVariable Long id,
             @RequestBody(required = false) AddTicketCommentRequest request) {
+        AddTicketCommentRequest resolved = request == null ? null
+                : new AddTicketCommentRequest(CurrentUser.resolve(request.author()), request.content());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(ticketService.addComment(id, request)));
+                .body(ApiResponse.ok(ticketService.addComment(id, resolved)));
     }
 
     @GetMapping("/{id}/audits")

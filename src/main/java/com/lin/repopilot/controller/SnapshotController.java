@@ -13,6 +13,7 @@ import com.lin.repopilot.service.IndexJobService;
 import com.lin.repopilot.service.SourceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,6 +42,7 @@ public class SnapshotController {
     }
 
     @PostMapping("/{id}/index")
+    @PreAuthorize("hasAnyRole('OPERATOR','ADMIN')")
     public ResponseEntity<ApiResponse<IndexJobView>> startIndex(@PathVariable Long id) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.ok(indexJobService.startIndex(id)));
     }

@@ -26,14 +26,9 @@
 
     <el-card shadow="never" style="margin-bottom: 16px">
       <div class="operator-row">
-        <span class="operator-label">本地操作者</span>
-        <el-input
-          v-model="operator"
-          placeholder="填写本地操作者标识（如 taylor）"
-          style="width: 240px"
-          clearable
-        />
-        <span class="hint-inline">仅作为审计/记录中的受信本地标识，非登录认证身份</span>
+        <span class="operator-label">当前用户</span>
+        <el-input :model-value="operator" readonly style="width: 240px" />
+        <span class="hint-inline">操作者身份取自当前登录用户，由服务端强制校验并写入审计</span>
       </div>
     </el-card>
 
@@ -330,6 +325,7 @@ import type {
   BusinessCodeRefView,
   BusinessModuleDetailView
 } from '../api/types'
+import { currentUsername } from '../stores/auth'
 import { errorText } from '../utils/format'
 import {
   assetTypeLabel,
@@ -349,7 +345,7 @@ const loading = ref(false)
 const actionBusy = ref(false)
 const revalidating = ref(false)
 const loadError = ref('')
-const operator = ref(localStorage.getItem('repopilot.operator') ?? '')
+const operator = computed(() => currentUsername())
 
 const editVisible = ref(false)
 const editForm = reactive({ name: '', summary: '', description: '', owner: '' })
@@ -371,14 +367,10 @@ const codeRefForm = reactive({ filePath: '', qualifiedName: '' })
 
 const hasStaleCodeRef = computed(() => module.value?.codeRefs.some((r) => r.stale) ?? false)
 
-watch(operator, (value) => {
-  localStorage.setItem('repopilot.operator', value)
-})
-
 function requireOperator(): string | null {
   const value = operator.value.trim()
   if (!value) {
-    ElMessage.warning('请先填写本地操作者标识')
+    ElMessage.warning('当前登录用户缺失，请重新登录')
     return null
   }
   return value

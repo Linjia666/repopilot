@@ -24,7 +24,7 @@
         :closable="false"
         show-icon
         style="margin-bottom: 12px"
-        title="知识仅作历史参考，不会注入调查上下文，也不能替代本次调查的代码证据。操作人/编辑人/发布人为本地标识，并非登录认证身份。"
+        title="知识仅作历史参考，不会注入调查上下文，也不能替代本次调查的代码证据。操作人/编辑人/发布人取自登录用户；历史记录可能保留旧的本地标识。"
       />
       <el-alert
         v-if="entry.redactionApplied"
@@ -52,8 +52,8 @@
           <el-descriptions-item label="来源调查任务">{{ entry.sourceTaskId ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="关联补丁建议">{{ entry.patchSuggestionId ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="关联沙箱验证">{{ entry.patchValidationId ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="编辑人（本地标识）">{{ entry.editedBy ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item label="发布人（本地标识）">{{ entry.publishedBy ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="编辑人">{{ entry.editedBy ?? '-' }}</el-descriptions-item>
+          <el-descriptions-item label="发布人">{{ entry.publishedBy ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="发布时间">{{ entry.publishedAt ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="版本 / 时间">
             v{{ entry.lockVersion }} · 更新 {{ entry.updatedAt }}
@@ -83,16 +83,12 @@
         </template>
 
         <div v-if="entry.status === 'DRAFT'" class="operator-row">
-          <span class="operator-label">本地操作者标识</span>
-          <el-input
-            v-model="operator"
-            placeholder="填写本地操作者标识（如 taylor），非登录认证"
-            style="width: 280px"
-            maxlength="64"
-          />
+          <span class="operator-label">当前用户</span>
+          <el-input :model-value="operator" readonly style="width: 280px" />
+          <span class="hint-inline">编辑人取自当前登录用户，由服务端强制校验</span>
         </div>
         <div v-else class="operator-row">
-          <span class="operator-label">本地操作者标识</span>
+          <span class="operator-label">发布人</span>
           <span class="hint-inline">发布后只读；当前发布人：{{ entry.publishedBy ?? '-' }}</span>
         </div>
 
@@ -152,7 +148,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onMounted, reactive, ref, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -161,6 +157,7 @@ import {
   updateKnowledgeEntry
 } from '../api/knowledge'
 import type { KnowledgeEntryView } from '../api/types'
+import { currentUsername } from '../stores/auth'
 import { errorText } from '../utils/format'
 import { knowledgeStatusLabel, knowledgeStatusTag, refTypeLabel } from '../utils/knowledge'
 
@@ -172,7 +169,7 @@ const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
 const publishing = ref(false)
-const operator = ref(localStorage.getItem('repopilot.operator') ?? '')
+const operator = computed(() => currentUsername())
 const form = reactive({
   title: '',
   rootCause: '',
@@ -212,10 +209,9 @@ async function load() {
 function requireOperator(): string | null {
   const value = operator.value.trim()
   if (!value) {
-    ElMessage.warning('请先填写本地操作者标识')
+    ElMessage.warning('当前登录用户缺失，请重新登录')
     return null
   }
-  localStorage.setItem('repopilot.operator', value)
   return value
 }
 
@@ -261,7 +257,7 @@ async function publish() {
   try {
     await ElMessageBox.confirm(
       (dirty ? '当前有未保存的修改，发布前会先自动保存草稿，再以修改后的内容发布。' : '') +
-        `发布后该知识将出现在相似推荐与公开检索中，且不可再直接编辑；发布人记为本地标识「${actor}」（非登录认证），知识仅作参考，不作为调查证据。确认发布？`,
+        `发布后该知识将出现在相似推荐与公开检索中，且不可再直接编辑；发布人记为当前登录用户「${actor}」，知识仅作参考，不作为调查证据。确认发布？`,
       '确认发布知识',
       { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' }
     )

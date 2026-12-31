@@ -12,10 +12,14 @@ import KnowledgeList from '../views/KnowledgeList.vue'
 import KnowledgeDetail from '../views/KnowledgeDetail.vue'
 import EventList from '../views/EventList.vue'
 import EventDetail from '../views/EventDetail.vue'
+import Login from '../views/Login.vue'
+import { fetchMe } from '../api/auth'
+import { authState, clearCurrentUser, setCurrentUser } from '../stores/auth'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/login', name: 'login', component: Login },
     { path: '/', name: 'repo-list', component: RepoList },
     { path: '/repositories/:id', name: 'repo-detail', component: RepoDetail },
     { path: '/snapshots/:id/tree', name: 'snapshot-tree', component: SnapshotTree },
@@ -30,6 +34,22 @@ const router = createRouter({
     { path: '/events', name: 'event-list', component: EventList },
     { path: '/events/:id', name: 'event-detail', component: EventDetail }
   ]
+})
+
+router.beforeEach(async (to) => {
+  if (to.path === '/login') {
+    return authState.user ? { path: '/' } : true
+  }
+  if (!authState.user) {
+    try {
+      const user = await fetchMe()
+      setCurrentUser(user)
+    } catch {
+      clearCurrentUser()
+      return { path: '/login', query: { redirect: to.fullPath } }
+    }
+  }
+  return true
 })
 
 export default router

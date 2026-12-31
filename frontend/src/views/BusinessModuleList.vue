@@ -25,14 +25,9 @@
 
     <el-card shadow="never" style="margin-bottom: 16px">
       <div class="operator-row">
-        <span class="operator-label">本地操作者</span>
-        <el-input
-          v-model="operator"
-          placeholder="填写本地操作者标识（如 taylor）"
-          style="width: 240px"
-          clearable
-        />
-        <span class="hint-inline">仅作为审计/记录中的受信本地标识，非登录认证身份</span>
+        <span class="operator-label">当前用户</span>
+        <el-input :model-value="operator" readonly style="width: 240px" />
+        <span class="hint-inline">操作者身份取自当前登录用户，由服务端强制校验并写入审计</span>
       </div>
     </el-card>
 
@@ -194,6 +189,7 @@ import type {
   BusinessModuleImportReportView,
   BusinessModuleSummaryView
 } from '../api/types'
+import { currentUsername } from '../stores/auth'
 import { errorText } from '../utils/format'
 
 const route = useRoute()
@@ -209,7 +205,7 @@ const keyword = ref('')
 const page = ref(1)
 const size = ref(20)
 const total = ref(0)
-const operator = ref(localStorage.getItem('repopilot.operator') ?? '')
+const operator = computed(() => currentUsername())
 
 const createVisible = ref(false)
 const createForm = reactive({ name: '', summary: '', description: '', owner: '' })
@@ -218,10 +214,6 @@ const importVisible = ref(false)
 const importText = ref('')
 const importError = ref('')
 const importReport = ref<BusinessModuleImportReportView | null>(null)
-
-watch(operator, (value) => {
-  localStorage.setItem('repopilot.operator', value)
-})
 
 function importStatusTag(status: string): 'success' | 'primary' | 'info' | 'danger' {
   switch (status) {
@@ -278,7 +270,7 @@ function goDetail(id: number) {
 function requireOperator(): string | null {
   const value = operator.value.trim()
   if (!value) {
-    ElMessage.warning('请先填写本地操作者标识')
+    ElMessage.warning('当前登录用户缺失，请重新登录')
     return null
   }
   return value

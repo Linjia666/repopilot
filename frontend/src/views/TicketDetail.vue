@@ -27,13 +27,8 @@
       <span class="rp-mono">{{ ticket.priority }} · {{ ticket.repositoryFullName }}</span>
       <span class="rp-mono">快照 #{{ ticket.snapshotId }} · {{ (ticket.commitSha || '').slice(0, 12) }}</span>
       <div class="rp-operator-inline">
-        <span class="operator-label">本地操作者</span>
-        <el-input
-          v-model="operator"
-          placeholder="taylor"
-          style="width: 130px"
-          clearable
-        />
+        <span class="operator-label">当前用户</span>
+        <span class="rp-mono">{{ operator }}</span>
       </div>
     </div>
 
@@ -646,7 +641,7 @@
             <div v-if="patchReview.approvalBlockReason">批准 / 返工受限：{{ patchReview.approvalBlockReason }}</div>
             <div v-if="patchReview.deliveryBlockReason">交付受限：{{ patchReview.deliveryBlockReason }}</div>
             <div>
-              按钮禁用状态仅作界面提示，最终以服务端校验为准；审核人 / 交付人取自顶部「本地操作者」（本地受信标识，非登录认证）。
+              按钮禁用状态仅作界面提示，最终以服务端校验为准；审核人 / 交付人取自当前登录用户（服务端强制校验）。
               批准仅在补丁 READY 且最新沙箱验证为 PASSED 时允许，无豁免通道；驳回与返工必须填写理由。
             </div>
           </div>
@@ -719,7 +714,7 @@
           <div class="card-head">
             <span class="section-title">G4 Pull Request 与 CI</span>
             <span class="hint-inline">
-              人工显式触发：仅 G2 已批准 + G3 已交付的补丁可创建 PR（目标仓库、基线 commit、分支名均由服务端解析）；触发人为本地受信标识，非登录认证
+              人工显式触发：仅 G2 已批准 + G3 已交付的补丁可创建 PR（目标仓库、基线 commit、分支名均由服务端解析）；触发人取自当前登录用户
             </span>
           </div>
         </template>
@@ -1027,7 +1022,7 @@
       />
       <el-form label-width="88px">
         <el-form-item label="确认人" required>
-          <el-input v-model="confirmForm.reviewer" maxlength="64" />
+          <el-input :model-value="operator" maxlength="64" readonly />
         </el-form-item>
         <el-form-item label="确认意见">
           <el-input v-model="confirmForm.comment" type="textarea" :rows="4" maxlength="1000" show-word-limit />
@@ -1042,7 +1037,7 @@
     <el-dialog v-model="reinvestigateVisible" title="退回重新调查" width="560px" :close-on-click-modal="false">
       <el-form label-width="88px">
         <el-form-item label="操作者" required>
-          <el-input v-model="reasonForm.operator" maxlength="64" />
+          <el-input :model-value="operator" maxlength="64" readonly />
         </el-form-item>
         <el-form-item label="退回原因" required>
           <el-input v-model="reasonForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit />
@@ -1057,7 +1052,7 @@
     <el-dialog v-model="rejectVisible" title="驳回工单" width="560px" :close-on-click-modal="false">
       <el-form label-width="88px">
         <el-form-item label="操作者" required>
-          <el-input v-model="reasonForm.operator" maxlength="64" />
+          <el-input :model-value="operator" maxlength="64" readonly />
         </el-form-item>
         <el-form-item label="驳回原因" required>
           <el-input v-model="reasonForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit />
@@ -1088,8 +1083,8 @@
       />
       <el-form label-width="88px">
         <el-form-item label="审核人" required>
-          <el-input v-model="reviewForm.reviewer" maxlength="64" readonly placeholder="取自顶部本地操作者" />
-          <div class="hint-inline">取自顶部「本地操作者」（本地受信标识，非登录认证）</div>
+          <el-input v-model="reviewForm.reviewer" maxlength="64" readonly placeholder="取自当前登录用户" />
+          <div class="hint-inline">取自当前登录用户（服务端强制校验）</div>
         </el-form-item>
         <el-form-item :label="reviewDialogMode === 'REJECTED' ? '驳回理由' : '返工理由'" required>
           <el-input
@@ -1124,8 +1119,8 @@
       />
       <el-form label-width="88px">
         <el-form-item label="交付人" required>
-          <el-input v-model="deliveryForm.deliveredBy" maxlength="64" readonly placeholder="取自顶部本地操作者" />
-          <div class="hint-inline">取自顶部「本地操作者」（本地受信标识，非登录认证）</div>
+          <el-input v-model="deliveryForm.deliveredBy" maxlength="64" readonly placeholder="取自当前登录用户" />
+          <div class="hint-inline">取自当前登录用户（服务端强制校验）</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1156,7 +1151,7 @@
           <span class="mono">{{ pullRequest.branchNameCandidate }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="触发人">
-          {{ pullRequestForm.requestedBy }}（本地受信标识，非登录认证）
+          {{ pullRequestForm.requestedBy }}（当前登录用户）
         </el-descriptions-item>
       </el-descriptions>
       <el-alert
@@ -1245,6 +1240,7 @@ import type {
   TicketPullRequestView,
   TicketBusinessModuleView
 } from '../api/types'
+import { currentUsername } from '../stores/auth'
 import { errorText } from '../utils/format'
 import {
   impactCategoryLabel,
@@ -1278,7 +1274,7 @@ const loading = ref(false)
 const actionBusy = ref(false)
 const loadError = ref('')
 const newComment = ref('')
-const operator = ref(localStorage.getItem('repopilot.operator') ?? '')
+const operator = computed(() => currentUsername())
 
 const repositories = ref<RepositoryView[]>([])
 const editSnapshots = ref<SnapshotView[]>([])
@@ -1364,10 +1360,6 @@ const inferenceEmptyText = computed(() => {
   return '尚未生成模型推断（可选）'
 })
 const candidateDiffStats = computed(() => diffStats(patchReview.value?.candidate?.diff))
-
-watch(operator, (value) => {
-  localStorage.setItem('repopilot.operator', value)
-})
 
 function taskStatusType(status: string | null | undefined): 'success' | 'danger' | 'warning' | 'info' {
   switch (status) {
@@ -1855,7 +1847,7 @@ function retryPullRequest() {
     if (operator.value.trim()) {
       void handleRefreshPullRequest()
     } else {
-      ElMessage.warning('请先在顶部填写本地操作者标识，再重试刷新 CI 状态')
+      ElMessage.warning('当前登录用户缺失，请重新登录后再重试')
     }
     return
   }
@@ -1902,7 +1894,7 @@ function openPullRequestDialog() {
 async function submitCreatePullRequest() {
   const requestedBy = pullRequestForm.requestedBy.trim()
   if (!requestedBy) {
-    ElMessage.warning('请先填写本地操作者')
+    ElMessage.warning('当前登录用户缺失，请重新登录')
     return
   }
   const id = ticketId.value
@@ -1946,7 +1938,7 @@ function prStateTag(state: string | null | undefined): 'success' | 'danger' | 'w
 function requireOperator(): string | null {
   const value = operator.value.trim()
   if (!value) {
-    ElMessage.warning('请先在顶部填写本地操作者标识')
+    ElMessage.warning('当前登录用户缺失，请重新登录')
     return null
   }
   return value

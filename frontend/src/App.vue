@@ -1,5 +1,6 @@
 <template>
-  <div class="app-shell">
+  <router-view v-if="isLoginPage" />
+  <div v-else class="app-shell">
     <aside class="rp-sidebar">
       <div class="rp-brand" role="button" tabindex="0" @click="goHome" @keydown.enter="goHome" @keydown.space.prevent="goHome">RepoPilot</div>
       <div class="rp-brand-sub">研发故障闭环平台</div>
@@ -22,7 +23,7 @@
           <router-link to="/knowledge" class="rp-nav-link" active-class="is-active">知识库</router-link>
         </div>
       </nav>
-      <div class="rp-sidebar-foot">本地单实例 · 无登录认证</div>
+      <div class="rp-sidebar-foot">单实例部署 · 已启用登录与 RBAC</div>
     </aside>
 
     <div class="rp-frame">
@@ -35,14 +36,13 @@
           placeholder="快捷跳转：工单号 / 事件 ID / 仓库，Enter 跳转"
           @keyup.enter="quickJump"
         />
-        <div class="rp-env">
+        <div class="rp-user" v-if="authState.user">
           <span class="rp-env-dot" aria-hidden="true"></span>
-          <span>LOCAL</span>
+          <span class="rp-mono">{{ authState.user.username }}</span>
           <span class="rp-env-sep">·</span>
-          <span>MySQL</span>
-          <span class="rp-env-sep">·</span>
-          <span class="rp-mono">:8083</span>
+          <span>{{ roleLabel(authState.user.role) }}</span>
         </div>
+        <el-button size="small" :loading="loggingOut" @click="handleLogout">退出登录</el-button>
       </header>
       <main class="rp-main">
         <router-view />
@@ -52,9 +52,16 @@
 </template>
 
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { logout } from './api/auth'
+import { authState, clearCurrentUser, roleLabel } from './stores/auth'
 
+const route = useRoute()
 const router = useRouter()
+const loggingOut = ref(false)
+const isLoginPage = computed(() => route.name === 'login')
+
 function goHome() {
   router.push('/')
 }
@@ -65,6 +72,19 @@ function quickJump(event: Event) {
     ? '/tickets'
     : (value.indexOf('N-') >= 0 || value.indexOf('mall-pay') >= 0 ? '/events' : '/')
   void router.push({ path, query: { keyword: value } })
+}
+async function handleLogout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await logout()
+  } catch {
+    // Session may already be expired; clearing local state still returns to login.
+  } finally {
+    clearCurrentUser()
+    loggingOut.value = false
+    await router.replace('/login')
+  }
 }
 </script>
 
@@ -184,8 +204,18 @@ function quickJump(event: Event) {
   height: 6px;
   border-radius: 50%;
   background: var(--rp-success);
+  flex: 0 0 auto;
 }
 .rp-env-sep { color: var(--rp-text-muted); }
+.rp-user {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--rp-text-2);
+  white-space: nowrap;
+}
 
 .rp-main {
   padding: 16px 20px 32px;
