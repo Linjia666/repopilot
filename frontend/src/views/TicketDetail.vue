@@ -714,6 +714,152 @@
         </template>
       </el-card>
 
+      <el-card shadow="never" style="margin-bottom: 16px" id="pull-request-card">
+        <template #header>
+          <div class="card-head">
+            <span class="section-title">G4 Pull Request 与 CI</span>
+            <span class="hint-inline">
+              人工显式触发：仅 G2 已批准 + G3 已交付的补丁可创建 PR（目标仓库、基线 commit、分支名均由服务端解析）；触发人为本地受信标识，非登录认证
+            </span>
+          </div>
+        </template>
+
+        <div class="toolbar" style="margin-bottom: 8px">
+          <span v-if="pullRequest" class="hint-inline">
+            工单状态 {{ pullRequest.ticketStatus }} · 目标仓库 {{ pullRequest.repositoryFullName ?? '-' }}
+            <template v-if="pullRequest.baseBranch">
+              · 基线 {{ pullRequest.baseBranch }}@{{ (pullRequest.baseCommitSha ?? '').slice(0, 12) }}
+            </template>
+            · Token {{ pullRequest.tokenConfigured ? '已配置' : '未配置' }} · 白名单
+            {{ pullRequest.repositoryAllowed ? '允许' : '不允许' }}
+          </span>
+          <el-button :loading="pullRequestLoading" @click="loadPullRequest(false)">刷新</el-button>
+        </div>
+
+        <el-alert v-if="pullRequestError" type="error" show-icon :closable="false" style="margin-bottom: 8px">
+          <template #title>
+            <span>{{ pullRequestError }}</span>
+            <el-button size="small" type="danger" plain style="margin-left: 12px" @click="retryPullRequest">
+              重试
+            </el-button>
+          </template>
+        </el-alert>
+        <div v-if="pullRequestLoading && !pullRequest" class="hint-inline">正在加载 Pull Request 与 CI 信息…</div>
+        <el-alert
+          v-else-if="!pullRequest && !pullRequestError"
+          type="info"
+          :closable="false"
+          show-icon
+          title="尚未加载 Pull Request 与 CI 信息，请点击「刷新」。"
+        />
+
+        <template v-if="pullRequest">
+          <el-descriptions :column="2" border size="small" style="margin-bottom: 8px">
+            <el-descriptions-item label="G4 可触发">
+              <el-tag size="small" :type="pullRequest.canCreate ? 'success' : 'info'">
+                {{ pullRequest.canCreate ? '可创建 PR' : '不可创建' }}
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="候选分支">
+              <span class="mono">{{ pullRequest.branchNameCandidate ?? '-' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="交付 / 审核" :span="2">
+              <template v-if="pullRequest.deliveryId != null">
+                交付 #{{ pullRequest.deliveryId }} · 审核 #{{ pullRequest.reviewId }} · 补丁 #{{
+                  pullRequest.patchSuggestionId
+                }}
+                v{{ pullRequest.patchVersion }} · 验证 {{ pullRequest.validationStatus ?? '-' }}
+                <template v-if="pullRequest.patchValidationId != null">#{{ pullRequest.patchValidationId }}</template>
+                · Diff 哈希
+                <span class="mono" :title="pullRequest.diffHash ?? ''">{{ shortHash(pullRequest.diffHash) }}</span>
+              </template>
+              <template v-else>尚无 G3 交付记录</template>
+            </el-descriptions-item>
+          </el-descriptions>
+
+          <el-alert
+            v-if="!pullRequest.canCreate && pullRequest.createBlockReason"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            :title="`不可创建 PR：${pullRequest.createBlockReason}`"
+          />
+          <div v-if="pullRequest.canCreate" class="toolbar" style="margin-bottom: 8px">
+            <el-button type="primary" :loading="pullRequestBusy" @click="openPullRequestDialog">
+              创建 Pull Request（G4）
+            </el-button>
+            <span class="hint-inline">将在目标仓库新建分支并创建 PR；不会自动合并、不会自动应用补丁。</span>
+          </div>
+
+          <template v-if="pullRequest.pullRequest">
+            <el-alert type="success" :closable="false" show-icon style="margin-bottom: 8px">
+              <template #title>
+                PR #{{ pullRequest.pullRequest.prNumber }} ·
+                <a :href="pullRequest.pullRequest.prUrl" target="_blank" rel="noopener noreferrer">
+                  {{ pullRequest.pullRequest.prUrl }}
+                </a>
+              </template>
+            </el-alert>
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item label="PR 状态">
+                <el-tag size="small" :type="prStateTag(pullRequest.pullRequest.prState)">
+                  {{ pullRequest.pullRequest.prState }}
+                </el-tag>
+              </el-descriptions-item>
+              <el-descriptions-item label="CI 状态">
+                <el-tag size="small" :type="ciStatusTag(pullRequest.pullRequest.ciStatus)">
+                  {{ pullRequest.pullRequest.ciStatus }}
+                </el-tag>
+                <el-button
+                  size="small"
+                  style="margin-left: 8px"
+                  :loading="pullRequestRefreshBusy"
+                  @click="handleRefreshPullRequest"
+                >
+                  刷新 CI 状态
+                </el-button>
+              </el-descriptions-item>
+              <el-descriptions-item label="分支 / Commit" :span="2">
+                <span class="mono">{{ pullRequest.pullRequest.branchName }}</span>
+                <span class="mono" style="margin-left: 8px" :title="pullRequest.pullRequest.commitSha">
+                  {{ (pullRequest.pullRequest.commitSha ?? '').slice(0, 12) }}
+                </span>
+              </el-descriptions-item>
+              <el-descriptions-item label="基线" :span="2">
+                <span class="mono">
+                  {{ pullRequest.pullRequest.baseBranch }}@{{ pullRequest.pullRequest.baseCommitSha }}
+                </span>
+              </el-descriptions-item>
+              <el-descriptions-item label="Diff 哈希" :span="2">
+                <span class="mono" :title="pullRequest.pullRequest.diffHash">
+                  {{ pullRequest.pullRequest.diffHash }}
+                </span>
+              </el-descriptions-item>
+              <el-descriptions-item label="CI 摘要" :span="2">
+                {{ pullRequest.pullRequest.ciSummary ?? '-' }}
+                <span class="hint-inline" style="margin-left: 8px">
+                  最近检查 {{ pullRequest.pullRequest.ciCheckedAt ?? '尚未刷新' }}
+                </span>
+              </el-descriptions-item>
+              <el-descriptions-item label="创建人 / 时间" :span="2">
+                {{ pullRequest.pullRequest.createdBy }} · {{ pullRequest.pullRequest.createdAt }}
+              </el-descriptions-item>
+            </el-descriptions>
+            <div class="hint-inline" style="margin-top: 6px">
+              CI 状态仅在手动刷新或页面加载时 PENDING 自动刷新一次时更新；本期不做 webhook 与后台定时轮询。
+            </div>
+          </template>
+          <el-alert
+            v-else
+            type="info"
+            :closable="false"
+            show-icon
+            title="该工单尚未创建 Pull Request。"
+          />
+        </template>
+      </el-card>
+
       <PatchRepairPanel v-if="ticket" :ticket-id="ticketId" />
 
       <SimilarKnowledgePanel v-if="ticket" :ticket-id="ticketId" />
@@ -988,6 +1134,60 @@
       </template>
     </el-dialog>
 
+    <el-dialog
+      v-model="pullRequestDialogVisible"
+      title="创建 Pull Request（G4）"
+      width="600px"
+      :close-on-click-modal="false"
+    >
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        title="将在目标仓库创建新分支、推送已批准补丁提交并创建 PR（不 force、不自动合并、不自动应用补丁）；不会修改 RepoPilot 本仓库。"
+      />
+      <el-descriptions v-if="pullRequest" :column="1" border size="small" style="margin-bottom: 12px">
+        <el-descriptions-item label="目标仓库">{{ pullRequest.repositoryFullName ?? '-' }}</el-descriptions-item>
+        <el-descriptions-item label="基线">
+          <span class="mono">{{ pullRequest.baseBranch }}@{{ pullRequest.baseCommitSha }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="新分支">
+          <span class="mono">{{ pullRequest.branchNameCandidate }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="触发人">
+          {{ pullRequestForm.requestedBy }}（本地受信标识，非登录认证）
+        </el-descriptions-item>
+      </el-descriptions>
+      <el-alert
+        v-if="pullRequestCreateError"
+        type="error"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+      >
+        <template #title>
+          <span>创建 Pull Request 失败：{{ pullRequestCreateError }}</span>
+          <el-button
+            size="small"
+            type="danger"
+            plain
+            style="margin-left: 12px"
+            :loading="pullRequestBusy"
+            @click="submitCreatePullRequest"
+          >
+            重试
+          </el-button>
+        </template>
+      </el-alert>
+      <template #footer>
+        <el-button @click="pullRequestDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="pullRequestBusy" @click="submitCreatePullRequest">
+          确认创建 PR
+        </el-button>
+      </template>
+    </el-dialog>
+
     <RuntimeEvidencePanel v-if="ticket" :ticket-id="ticketId" />
   </div>
 </template>
@@ -1016,6 +1216,11 @@ import {
   submitPatchReview
 } from '../api/patchReviews'
 import {
+  createTicketPullRequest,
+  getTicketPullRequest,
+  refreshTicketPullRequest
+} from '../api/pullRequests'
+import {
   addComment,
   confirmRootCause,
   deleteTicket,
@@ -1037,6 +1242,7 @@ import type {
   TicketDetailView,
   TicketPatchReviewView,
   TicketPriority,
+  TicketPullRequestView,
   TicketBusinessModuleView
 } from '../api/types'
 import { errorText } from '../utils/format'
@@ -1114,6 +1320,17 @@ const reviewDialogMode = ref<'REJECTED' | 'REWORK_REQUESTED'>('REJECTED')
 const reviewForm = reactive({ reviewer: '', reason: '' })
 const deliveryDialogVisible = ref(false)
 const deliveryForm = reactive({ deliveredBy: '' })
+
+const pullRequest = ref<TicketPullRequestView | null>(null)
+const pullRequestError = ref('')
+const pullRequestErrorKind = ref<'load' | 'refresh'>('load')
+const pullRequestCreateError = ref('')
+const pullRequestLoading = ref(false)
+const pullRequestBusy = ref(false)
+const pullRequestRefreshBusy = ref(false)
+const pullRequestDialogVisible = ref(false)
+const pullRequestForm = reactive({ requestedBy: '' })
+let prAutoRefreshed = false
 
 const confirmVisible = ref(false)
 const confirmForm = reactive({ reviewer: '', comment: '' })
@@ -1217,6 +1434,7 @@ async function loadAll(silent: boolean) {
     if (!silent) {
       void loadImpact(false)
       void loadPatchReview(false)
+      void loadPullRequest(false)
     }
   } catch (e) {
     if (!silent && !unmounted) {
@@ -1575,6 +1793,156 @@ async function handleDownloadDelivery() {
   }
 }
 
+async function loadPullRequest(silent: boolean) {
+  const id = ticketId.value
+  if (!Number.isFinite(id) || id <= 0) {
+    return
+  }
+  if (!silent) {
+    pullRequestLoading.value = true
+  }
+  try {
+    const view = await getTicketPullRequest(id)
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    pullRequest.value = view
+    pullRequestError.value = ''
+    pullRequestErrorKind.value = 'load'
+    // Single auto refresh when the page loads and CI is still PENDING (never loops). The refresh
+    // write requires the real local operator as audit actor; without one it is left to the user.
+    const op = operator.value.trim()
+    if (view.pullRequest && view.pullRequest.ciStatus === 'PENDING' && !prAutoRefreshed && op) {
+      prAutoRefreshed = true
+      void autoRefreshPullRequest(id, op)
+    }
+  } catch (e) {
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    // Keep the error alert visible; never render an empty state that would falsely claim there
+    // is no PR data (including when the backend is unreachable).
+    pullRequestErrorKind.value = 'load'
+    pullRequestError.value = `加载 Pull Request 与 CI 信息失败：${errorText(e)}`
+  } finally {
+    if (!silent) {
+      pullRequestLoading.value = false
+    }
+  }
+}
+
+async function autoRefreshPullRequest(id: number, actor: string) {
+  try {
+    const view = await refreshTicketPullRequest(id, actor)
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    pullRequest.value = view
+    pullRequestError.value = ''
+    pullRequestErrorKind.value = 'load'
+  } catch (e) {
+    if (unmounted || id !== ticketId.value) {
+      return
+    }
+    // Keep the last known state visible alongside the error alert.
+    pullRequestErrorKind.value = 'refresh'
+    pullRequestError.value = `自动刷新 CI 状态失败（保留上次状态）：${errorText(e)}`
+  }
+}
+
+function retryPullRequest() {
+  if (pullRequestErrorKind.value === 'refresh') {
+    if (operator.value.trim()) {
+      void handleRefreshPullRequest()
+    } else {
+      ElMessage.warning('请先在顶部填写本地操作者标识，再重试刷新 CI 状态')
+    }
+    return
+  }
+  void loadPullRequest(false)
+}
+
+async function handleRefreshPullRequest() {
+  const op = requireOperator()
+  if (!op) return
+  const id = ticketId.value
+  pullRequestRefreshBusy.value = true
+  try {
+    const view = await refreshTicketPullRequest(id, op)
+    if (unmounted || id !== ticketId.value) return
+    pullRequest.value = view
+    pullRequestError.value = ''
+    pullRequestErrorKind.value = 'load'
+    ElMessage.success(`CI 状态已刷新：${view.pullRequest?.ciStatus ?? '-'}`)
+  } catch (e) {
+    if (id === ticketId.value) {
+      pullRequestErrorKind.value = 'refresh'
+      pullRequestError.value = `刷新 CI 状态失败（保留上次状态）：${errorText(e)}`
+      ElMessage.error(`刷新 CI 状态失败：${errorText(e)}`)
+    }
+  } finally {
+    pullRequestRefreshBusy.value = false
+  }
+}
+
+function openPullRequestDialog() {
+  const op = requireOperator()
+  if (!op) return
+  const current = pullRequest.value
+  if (!current) return
+  if (!current.canCreate) {
+    ElMessage.warning(current.createBlockReason ?? '当前不可创建 PR（以服务端校验为准）')
+    return
+  }
+  pullRequestForm.requestedBy = op
+  pullRequestCreateError.value = ''
+  pullRequestDialogVisible.value = true
+}
+
+async function submitCreatePullRequest() {
+  const requestedBy = pullRequestForm.requestedBy.trim()
+  if (!requestedBy) {
+    ElMessage.warning('请先填写本地操作者')
+    return
+  }
+  const id = ticketId.value
+  pullRequestBusy.value = true
+  pullRequestCreateError.value = ''
+  try {
+    const view = await createTicketPullRequest(id, requestedBy)
+    if (unmounted || id !== ticketId.value) return
+    pullRequest.value = view
+    pullRequestError.value = ''
+    pullRequestErrorKind.value = 'load'
+    pullRequestDialogVisible.value = false
+    ElMessage.success(
+      view.pullRequest ? `已创建 PR #${view.pullRequest.prNumber}` : 'PR 记录已存在（幂等返回现有记录）'
+    )
+    await loadAll(false)
+  } catch (e) {
+    if (id === ticketId.value) {
+      pullRequestCreateError.value = errorText(e)
+      ElMessage.error(`创建 PR 失败：${errorText(e)}`)
+    }
+  } finally {
+    pullRequestBusy.value = false
+  }
+}
+
+function ciStatusTag(status: string | null | undefined): 'success' | 'danger' | 'warning' | 'info' {
+  if (status === 'SUCCESS') return 'success'
+  if (status === 'FAILURE') return 'danger'
+  if (status === 'PENDING') return 'warning'
+  return 'info'
+}
+
+function prStateTag(state: string | null | undefined): 'success' | 'danger' | 'warning' | 'info' {
+  if (state === 'OPEN') return 'success'
+  if (state === 'MERGED') return 'info'
+  if (state === 'CLOSED') return 'danger'
+  return 'info'
+}
+
 function requireOperator(): string | null {
   const value = operator.value.trim()
   if (!value) {
@@ -1873,6 +2241,13 @@ watch(
     reviewForm.reviewer = ''
     reviewForm.reason = ''
     deliveryForm.deliveredBy = ''
+    pullRequest.value = null
+    pullRequestError.value = ''
+    pullRequestBusy.value = false
+    pullRequestRefreshBusy.value = false
+    pullRequestDialogVisible.value = false
+    pullRequestForm.requestedBy = ''
+    prAutoRefreshed = false
     await loadAll(false)
   }
 )

@@ -765,3 +765,33 @@ CREATE TABLE IF NOT EXISTS patch_repair_round (
     KEY idx_repair_round_loop (loop_id, round_no),
     CONSTRAINT fk_repair_round_loop FOREIGN KEY (loop_id) REFERENCES patch_repair_loop (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ticket_pull_request (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    ticket_id BIGINT NOT NULL,
+    delivery_id BIGINT NOT NULL,
+    review_id BIGINT NOT NULL,
+    patch_suggestion_id BIGINT NOT NULL,
+    patch_version INT NOT NULL,
+    patch_validation_id BIGINT NOT NULL,
+    diff_hash CHAR(64) NOT NULL,
+    repository_id BIGINT NOT NULL,
+    base_branch VARCHAR(255) NOT NULL,
+    base_commit_sha CHAR(40) NOT NULL,
+    branch_name VARCHAR(255) NOT NULL,
+    commit_sha CHAR(40) NOT NULL,
+    pr_number INT NOT NULL,
+    pr_url VARCHAR(500) NOT NULL,
+    pr_state VARCHAR(16) NOT NULL,
+    ci_status VARCHAR(16) NOT NULL,
+    ci_summary VARCHAR(1000) NULL,
+    ci_checked_at DATETIME NULL,
+    created_by VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_pr_ticket (ticket_id),
+    UNIQUE KEY uk_pr_repo_branch (repository_id, branch_name),
+    KEY idx_pr_repo (repository_id, id),
+    CONSTRAINT fk_pr_ticket FOREIGN KEY (ticket_id) REFERENCES bug_ticket (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;

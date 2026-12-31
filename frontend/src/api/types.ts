@@ -1216,3 +1216,55 @@ export interface PatchRepairTrajectoryView {
   loop: PatchRepairLoopView | null
   rounds: PatchRepairRoundView[]
 }
+
+// ---------- Phase 16: G4 pull request & CI ----------
+
+export interface PullRequestView {
+  id: number
+  ticketId: number
+  deliveryId: number
+  reviewId: number
+  patchSuggestionId: number
+  patchVersion: number
+  patchValidationId: number
+  diffHash: string
+  repositoryId: number
+  repositoryFullName: string | null
+  baseBranch: string
+  baseCommitSha: string
+  branchName: string
+  commitSha: string
+  prNumber: number
+  prUrl: string
+  prState: string
+  ciStatus: string
+  ciSummary: string | null
+  ciCheckedAt: string | null
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TicketPullRequestView {
+  ticketId: number
+  ticketStatus: TicketStatus | string
+  lockVersion: number
+  tokenConfigured: boolean
+  repositoryAllowed: boolean
+  repositoryFullName: string | null
+  baseBranch: string | null
+  baseCommitSha: string | null
+  deliveryId: number | null
+  reviewId: number | null
+  patchSuggestionId: number | null
+  patchVersion: number | null
+  patchValidationId: number | null
+  validationStatus: string | null
+  diffHash: string | null
+  branchNameCandidate: string | null
+  pullRequest: PullRequestView | null
+  eligible: boolean
+  blockReasons: string[]
+  canCreate: boolean
+  createBlockReason: string | null
+}

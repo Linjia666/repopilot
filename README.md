@@ -24,6 +24,8 @@ flowchart TD
     G2 -->|驳回，保持 FIXING| E
     G2 -->|批准| G3{"G3 人工门禁<br/>交付已批准补丁"}
     G3 --> K["交付与知识沉淀<br/>导出 .patch · DRAFT 草稿 → 人工发布"]
+    K --> G4["G4 补丁 PR 与 CI 回写<br/>人工触发 · 非 force 建分支与 PR · 手动刷新 CI 状态"]
+    G4 -.->|不自动合并 / 不改工单状态| M(["PR 待人工合并"])
     classDef gate fill:#F8FAFC,stroke:#EA580C,stroke-width:2px,color:#1E293B;
     class G1,G2,G3 gate;
 ```
@@ -35,14 +37,15 @@ flowchart TD
 3. **事件接入与运行时证据**：业务异常零 LLM 自动建单；按 TraceId 只读拉取日志与业务记录，校验引用与置信度。
 4. **补丁生成与沙箱验证**：确定性校验产出 unified diff，在一次性 Docker 隔离容器内离线编译/测试并解析 Surefire 用例结果。
 5. **失败自动修复循环**：对可重试的编译/测试失败生成脱敏反馈并重生成，最多 3 轮；沙箱不可用即停、0 次 LLM、绝不宿主机执行。
-6. **人工门禁与交付**：G1 确认根因、G2 批准补丁、G3 交付已批准 `.patch`；无豁免通道，不回写业务仓库、不建分支、不提 PR。
-7. **知识沉淀与隔离**：已交付工单生成知识草稿，人工发布后仅供相似检索参考，不注入调查提示词、不作为调查证据。
+6. **人工门禁与交付**：G1 确认根因、G2 批准补丁、G3 交付已批准 `.patch`；无豁免通道，不自动批准或交付。
+7. **G4 补丁 PR 与 CI 回写**：仅对已 `RESOLVED` 且交付/审核/验证哈希一致的工单由人工显式触发；在白名单 GitHub 仓库建 `repopilot/ticket-{id}-patch-v{n}` 分支、非 force 推送补丁提交并创建 PR，手动刷新 CI 状态；不自动合并、不自动应用补丁、不改工单状态，token 仅从进程环境读取。
+8. **知识沉淀与隔离**：已交付工单生成知识草稿，人工发布后仅供相似检索参考，不注入调查提示词、不作为调查证据。
 
 ## 技术栈
 
 | 技术栈 |
 |---|
-| Java 17 · Spring Boot 3.5 · MyBatis · MySQL 8 · JGit · JavaParser · LangChain4j（默认 `glm-4-flash`）· Vue 3 + TypeScript + Vite + Element Plus · Docker 离线沙箱 · GitHub Actions（JDK 17 / Node 22） |
+| Java 17 · Spring Boot 3.5 · MyBatis · MySQL 8 · JGit · GitHub REST · JavaParser · LangChain4j（默认 `glm-4-flash`）· Vue 3 + TypeScript + Vite + Element Plus · Docker 离线沙箱 · GitHub Actions（JDK 17 / Node 22） |
 
 ## 快速开始
 
@@ -64,9 +67,9 @@ cd frontend && npm run build
 
 ## 项目状态
 
-- 后端全量 **617** 测试通过；GitHub Actions `backend` 与 `frontend` 双绿（run `52665020139`）。
+- 后端全量 **694** 测试通过（`-Xmx512m`、不 clean、不并行，旧 617 条零删改）；前端 `npm run build` 通过；已推送基线 `aa15e3e` 的 GitHub Actions `backend` 与 `frontend` 双绿（run `52665020139`）。本期改动仍在工作树未提交，未宣称新提交 CI 通过。
 - Phase 15 实机：工单 #23 自动修复循环 3 轮均 `COMPILE_FAILED`，终态 `EXHAUSTED`，**模型修复成功率 0/3 轮（0/1 案例）**；工单保持 `FIXING`，G2 正确拦截批准（`canApprove=false`，无豁免），未自动批准/交付、不回写业务仓库。
-- 第 16 期「PR 创建 / CI 状态回写 / 生产恢复确认」中仅 GitHub Actions CI 流水线已接入，PR、CI 状态回写与生产恢复确认仍未实现。
+- 第 16 期「补丁 PR 创建与 CI 状态回写（G4）」已实现并实机闭环（2026-12-30）：演示仓库 `Linjia666/repopilot-phase16-demo` 工单 #24 由 `glm-4-flash` 调查定位根因，模型首版补丁因片段空白 `NO_VALID_EDITS` 失败后改用如实标注的 `manual-phase16-demo` 人工构造补丁经真实 Docker 沙箱 `PASSED`（5/5），G2 批准、G3 交付后创建 PR #1（提交 `c5aa86d`，非 force），GitHub Actions CI 转绿后手动刷新 `ciStatus=SUCCESS`；409/403/503/同名分支/幂等/后端不可达负向已实测或标注单测范围；生产恢复确认仍未实现。
 
 ## 文档导航
 
@@ -95,12 +98,13 @@ cd frontend && npm run build
 - [知识沉淀](docs/evaluation/phase11-knowledge.md)
 - [支付业务示例](docs/evaluation/phase12-payment-example.md)
 
-**第 13–15 期**
+**第 13–16 期**
 - [事件接入中心](docs/evaluation/phase13-event-ingestion.md)
 - [运行时证据中心](docs/evaluation/phase14-runtime-evidence.md)
 - [补丁自动修复闭环](docs/evaluation/phase15-patch-repair-loop.md)
+- [补丁 PR 创建与 CI 状态回写（G4）](docs/evaluation/phase16-pull-request-ci.md)
 
 ### 证据与协作
 
-- 截图目录：[docs/screenshots/](docs/screenshots/)（含第 15 期 83–88 实机截图；逐张说明见完整存档）
+- 截图目录：[docs/screenshots/](docs/screenshots/)（含第 15 期 83–88 与第 16 期 89–96 实机截图；逐张说明见完整存档与各期验收文档）
 - 协作文档：[领域词汇](docs/agents/domain.md) · [议题跟踪](docs/agents/issue-tracker.md) · [标签约定](docs/agents/triage-labels.md)
