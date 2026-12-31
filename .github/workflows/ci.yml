@@ -23,7 +23,7 @@ jobs:
         env:
           # CI-only temporary value; not a real secret and unrelated to local credentials.
           MYSQL_ROOT_PASSWORD: ci-only-password
-          MYSQL_DATABASE: repopilot
+          MYSQL_DATABASE: repopilot_flyway_ci
         ports:
           - 3306:3306
         options: >-
@@ -45,6 +45,8 @@ jobs:
         env:
           # CI-only temporary value matching the MySQL service above; never a real secret.
           MYSQL_ROOT_PASSWORD: ci-only-password
+          # Throwaway CI schema (AuthIntegrationTest guard requires the repopilot_flyway_ prefix).
+          SPRING_DATASOURCE_URL: jdbc:mysql://localhost:3306/repopilot_flyway_ci?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true
         run: ./mvnw -B test
       - name: Upload surefire reports on failure
         if: failure()
