@@ -49,7 +49,7 @@ flowchart TD
 
 ## 快速开始
 
-环境：JDK 17、Maven 3.6+、Node 22、MySQL 8（`localhost:3306`）。`MYSQL_ROOT_PASSWORD` 与 `BIGMODEL_API_KEY` 仅注入进程环境、不写入任何文件；未配置 LLM key 时调查任务记为 `FAILED / LLM_NOT_CONFIGURED`，不伪造报告。
+环境：JDK 17、Maven 3.6+、Node 22、MySQL 8（`localhost:3306`）。本地开发时 `MYSQL_ROOT_PASSWORD` 与 `BIGMODEL_API_KEY` 仅注入进程环境、不写入任何文件；Docker Compose 部署改用本机未跟踪的 `.env`（由 `.env.example` 复制，`.env` 已被 `.gitignore` 忽略、绝不提交，`.env.example` 仅含占位符）；未配置 LLM key 时调查任务记为 `FAILED / LLM_NOT_CONFIGURED`，不伪造报告。
 
 ```bash
 # 后端（8083，Flyway 迁移建库与升级 repopilot）
@@ -65,6 +65,26 @@ cd frontend && npm run build
 
 启动后访问 `http://localhost:5174/`。全部配置项、启动恢复与目录结构见[完整 README 存档](docs/README-full.md)。
 
+### Docker Compose 一键部署
+
+前置：Docker Desktop（Docker Engine + Docker Compose v2+）。默认宿主端口全部只绑定 `127.0.0.1`：前端 **8090**、后端 **8084**、MySQL **13306**（避开本地开发的 5174/8083/3306，可改 `.env` 的 `FRONTEND_PORT`/`BACKEND_PORT`/`MYSQL_PORT`）。**当前无登录鉴权**；如需局域网访问，请自行修改 `compose.yaml` 中的端口绑定并自行评估风险。
+
+```bash
+cp .env.example .env    # 必改 MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD；按需填 BIGMODEL_API_KEY 等
+docker compose up -d --build
+docker compose ps       # 三个服务均为 healthy 后访问 http://localhost:8090/
+docker compose logs -f backend
+```
+
+- 停止（保留数据卷）：`docker compose down`
+- 清空数据（⚠️ 删除 MySQL 与 workspace 卷，不可恢复）：`docker compose down -v`
+- 备份数据库：`docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers --events --no-tablespaces --default-character-set=utf8mb4 repopilot' > repopilot-backup.sql`
+- 升级：先备份 → `git pull` → `docker compose up -d --build`；后端启动时由 Flyway 自动应用新增 `Vn` 迁移（空库直接执行 `V1__baseline.sql`，数据卷保留不丢数据）。
+- 数据卷：`mysql-data`（`/var/lib/mysql`）与 `workspace`（`/app/workspace`）两个项目作用域命名卷，不写死全局卷名；与本地 `./workspace`、本机 MySQL 数据、`~/.m2` 互不共享。
+- 账号隔离：后端只拿应用账号 `MYSQL_USER`/`MYSQL_PASSWORD`（`repopilot_app`，仅 `repopilot.*` 库级权限，满足 Flyway DDL），`MYSQL_ROOT_PASSWORD` 只用于 MySQL 初始化与容器内 healthcheck，不进入后端进程；`application.properties` 零改动。
+- 已知限制：本 Compose 方案**不挂载 `/var/run/docker.sock`**、后端镜像**不安装 Docker CLI**，补丁沙箱验证会明确返回 `503 SANDBOX_UNAVAILABLE`（不降级宿主机）；需要沙箱验证请使用本地开发方式（本机 Docker + `mvn spring-boot:run`）。未配置 `BIGMODEL_API_KEY` 时调查任务返回 `FAILED / LLM_NOT_CONFIGURED`。
+- 注意：Compose 的 shell 环境变量优先级高于 `.env` 文件（如 shell 已存在同名 `MYSQL_ROOT_PASSWORD`/`BIGMODEL_API_KEY` 会覆盖 `.env`）；建议在干净环境启动并核对 `docker compose config`。详见 [RP-103 验收文档](docs/evaluation/rp103-docker-compose.md)。
+
 ### 数据库迁移（Flyway）
 
 表结构演进由 Flyway 接管，`spring.sql.init` 已关闭（`spring.flyway.clean-disabled=true`）。`src/main/resources/db/migration/V1__baseline.sql` 为冻结基线（38 张表，与历史 `db/schema.sql` 逐字节一致，旧 `schema.sql` 已删除）。空库首次启动直接执行 V1；已有库首次启动以 `baseline-version=0` 记录 baseline 后幂等执行 V1，不丢数据，重复启动无副作用。
@@ -78,6 +98,7 @@ cd frontend && npm run build
 ## 项目状态
 
 - 后端全量 **699** 测试通过（`-Xmx512m`、不 clean、不并行，旧 694 条零删改，本次工作树实测）；前端 `npm run build` 通过；已推送基线 `eb69ea2` 的 GitHub Actions `backend` 与 `frontend` 双绿（run `52934587911`）。
+- RP-103（Docker Compose 一键部署，2026-12-31）：新增根 `compose.yaml` / `.env.example` / `.dockerignore`、`docker/backend/Dockerfile`、`docker/frontend/Dockerfile` + `docker/frontend/nginx.conf`；三服务（`mysql:8.0` + 多阶段后端 + nginx 前端），默认仅 `127.0.0.1:8090/8084/13306`；演练项目 `repopilot-rp103-drill` 实测空库 Flyway 建库（39 表、历史 1 条 `1 baseline SQL`）、nginx 入口建工单与 SPA 回退、`LLM_NOT_CONFIGURED` 与 `503 SANDBOX_UNAVAILABLE` 负向、restart 与 down/up 持久化全部通过；Compose 下沙箱不可用为已知限制（不挂 docker.sock、不降级宿主机）；本地 699 测试通过、旧测试零删改，`application.properties`/Java/`pom.xml`/`frontend/src`/`.gitignore` 零改动，详见 [RP-103 验收文档](docs/evaluation/rp103-docker-compose.md)。
 - RP-102（Flyway 数据库迁移，2026-12-31）：Flyway 11.7.2 接管 schema 演进，`V1__baseline.sql` 冻结 38 表基线（`schema.sql` 已移除）；新增 5 条迁移测试（694+5=699）；throwaway 空库与导入备份的旧库演练均通过（baseline 0 + V1 success、逐表行数不变、二次启动无新历史行）；真实库 `repopilot` 切换后 `flyway_schema_history` 为 `0 BASELINE + 1 SQL`、39 表、38 业务表 15,982 行与切换前一致、二次启动无副作用。本机 MySQL 9.0.1 触发 Flyway 官方最高支持 8.1 的版本告警（CI `mysql:8` 在支持范围内，本机经实测可用），详见 [RP-102 验收文档](docs/evaluation/rp102-flyway.md)。
 - Phase 15 实机：工单 #23 自动修复循环 3 轮均 `COMPILE_FAILED`，终态 `EXHAUSTED`，**模型修复成功率 0/3 轮（0/1 案例）**；工单保持 `FIXING`，G2 正确拦截批准（`canApprove=false`，无豁免），未自动批准/交付、不回写业务仓库。
 - 第 16 期「补丁 PR 创建与 CI 状态回写（G4）」已实现并实机闭环（2026-12-30）：演示仓库 `Linjia666/repopilot-phase16-demo` 工单 #24 由 `glm-4-flash` 调查定位根因，模型首版补丁因片段空白 `NO_VALID_EDITS` 失败后改用如实标注的 `manual-phase16-demo` 人工构造补丁经真实 Docker 沙箱 `PASSED`（5/5），G2 批准、G3 交付后创建 PR #1（提交 `c5aa86d`，非 force），GitHub Actions CI 转绿后手动刷新 `ciStatus=SUCCESS`；409/403/503/同名分支/幂等/后端不可达负向已实测或标注单测范围；生产恢复确认仍未实现。

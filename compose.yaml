@@ -1,0 +1,84 @@
+services:
+  mysql:
+    image: mysql:8.0
+    command:
+      - --default-time-zone=+08:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-repopilot}
+      MYSQL_USER: ${MYSQL_USER:-repopilot_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required in .env}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-13306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx512m -Duser.timezone=Asia/Shanghai}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-repopilot}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-repopilot_app}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required in .env}
+      REPOPILOT_WORKSPACE_ROOT: /app/workspace
+      REPOPILOT_WORKSPACE_QUOTA_MB: ${REPOPILOT_WORKSPACE_QUOTA_MB:-500}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      REPOPILOT_GITHUB_TOKEN: ${REPOPILOT_GITHUB_TOKEN:-}
+      REPOPILOT_PR_ALLOWED_REPOS: ${REPOPILOT_PR_ALLOWED_REPOS:-}
+      REPOPILOT_PUBLIC_BASE_URL: ${REPOPILOT_PUBLIC_BASE_URL:-}
+      REPOPILOT_PROXY_ENABLED: ${REPOPILOT_PROXY_ENABLED:-false}
+      REPOPILOT_PROXY_HOST: ${REPOPILOT_PROXY_HOST:-}
+      REPOPILOT_PROXY_PORT: ${REPOPILOT_PROXY_PORT:-0}
+      BIGMODEL_API_KEY: ${BIGMODEL_API_KEY:-}
+      BIGMODEL_MODEL: ${BIGMODEL_MODEL:-glm-4-flash}
+      BIGMODEL_BASE_URL: ${BIGMODEL_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      REPOPILOT_INGEST_TOKEN: ${REPOPILOT_INGEST_TOKEN:-}
+      REPOPILOT_RUNTIME_RETENTION_DAYS: ${REPOPILOT_RUNTIME_RETENTION_DAYS:-7}
+      REPOPILOT_RUNTIME_PULL_URL: ${REPOPILOT_RUNTIME_PULL_URL:-}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8084}:8083"
+    volumes:
+      - workspace:/app/workspace
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8083/api/tickets?page=1&size=1' > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8090}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  workspace:
