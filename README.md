@@ -52,7 +52,7 @@ flowchart TD
 环境：JDK 17、Maven 3.6+、Node 22、MySQL 8（`localhost:3306`）。`MYSQL_ROOT_PASSWORD` 与 `BIGMODEL_API_KEY` 仅注入进程环境、不写入任何文件；未配置 LLM key 时调查任务记为 `FAILED / LLM_NOT_CONFIGURED`，不伪造报告。
 
 ```bash
-# 后端（8083，自动创建 repopilot 库表）
+# 后端（8083，Flyway 迁移建库与升级 repopilot）
 mvn spring-boot:run
 
 # 前端（5174）
@@ -65,9 +65,20 @@ cd frontend && npm run build
 
 启动后访问 `http://localhost:5174/`。全部配置项、启动恢复与目录结构见[完整 README 存档](docs/README-full.md)。
 
+### 数据库迁移（Flyway）
+
+表结构演进由 Flyway 接管，`spring.sql.init` 已关闭（`spring.flyway.clean-disabled=true`）。`src/main/resources/db/migration/V1__baseline.sql` 为冻结基线（38 张表，与历史 `db/schema.sql` 逐字节一致，旧 `schema.sql` 已删除）。空库首次启动直接执行 V1；已有库首次启动以 `baseline-version=0` 记录 baseline 后幂等执行 V1，不丢数据，重复启动无副作用。
+
+后续加表/改列流程：
+
+1. 新建 `src/main/resources/db/migration/V2__<小写下划线描述>.sql`（版本号递增，只写本次增量）；已发布的迁移文件禁止修改、改名或删除（checksum 由 `validate-on-migrate` 校验），修正只能追加新版本文件。
+2. 本地用 throwaway 库跑测试（不要把真实库当测试库）：`SPRING_DATASOURCE_URL='jdbc:mysql://localhost:3306/repopilot_flyway_suite?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true' MAVEN_OPTS=-Xmx512m ./mvnw -B -ntp -DargLine=-Xmx512m test`，必要时在 `FlywayMigrationTest` 补充迁移断言。
+3. 迁移约定与版本告警说明见 [RP-102 验收文档](docs/evaluation/rp102-flyway.md)。
+
 ## 项目状态
 
-- 后端全量 **694** 测试通过（`-Xmx512m`、不 clean、不并行，旧 617 条零删改）；前端 `npm run build` 通过；已推送基线 `f4b5d2f` 的 GitHub Actions `backend` 与 `frontend` 双绿（run `52933094950`）。
+- 后端全量 **699** 测试通过（`-Xmx512m`、不 clean、不并行，旧 694 条零删改，本次工作树实测）；前端 `npm run build` 通过；已推送基线 `eb69ea2` 的 GitHub Actions `backend` 与 `frontend` 双绿（run `52934587911`）。
+- RP-102（Flyway 数据库迁移，2026-12-31）：Flyway 11.7.2 接管 schema 演进，`V1__baseline.sql` 冻结 38 表基线（`schema.sql` 已移除）；新增 5 条迁移测试（694+5=699）；throwaway 空库与导入备份的旧库演练均通过（baseline 0 + V1 success、逐表行数不变、二次启动无新历史行）；真实库 `repopilot` 切换后 `flyway_schema_history` 为 `0 BASELINE + 1 SQL`、39 表、38 业务表 15,982 行与切换前一致、二次启动无副作用。本机 MySQL 9.0.1 触发 Flyway 官方最高支持 8.1 的版本告警（CI `mysql:8` 在支持范围内，本机经实测可用），详见 [RP-102 验收文档](docs/evaluation/rp102-flyway.md)。
 - Phase 15 实机：工单 #23 自动修复循环 3 轮均 `COMPILE_FAILED`，终态 `EXHAUSTED`，**模型修复成功率 0/3 轮（0/1 案例）**；工单保持 `FIXING`，G2 正确拦截批准（`canApprove=false`，无豁免），未自动批准/交付、不回写业务仓库。
 - 第 16 期「补丁 PR 创建与 CI 状态回写（G4）」已实现并实机闭环（2026-12-30）：演示仓库 `Linjia666/repopilot-phase16-demo` 工单 #24 由 `glm-4-flash` 调查定位根因，模型首版补丁因片段空白 `NO_VALID_EDITS` 失败后改用如实标注的 `manual-phase16-demo` 人工构造补丁经真实 Docker 沙箱 `PASSED`（5/5），G2 批准、G3 交付后创建 PR #1（提交 `c5aa86d`，非 force），GitHub Actions CI 转绿后手动刷新 `ciStatus=SUCCESS`；409/403/503/同名分支/幂等/后端不可达负向已实测或标注单测范围；生产恢复确认仍未实现。
 
