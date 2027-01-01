@@ -75,9 +75,34 @@ class AppUserServiceTest {
     @Test
     void weakPasswordIsRejectedWithoutCreatingAccount() {
         when(mapper.countAll()).thenReturn(0L);
-        service.bootstrapAdmin("admin", "short-pw");
-        service.bootstrapAdmin("admin", "elevenchars");
+        service.bootstrapAdmin("admin", "short");
+        service.bootstrapAdmin("admin", "12345");
         verify(mapper, never()).insert(any());
+    }
+
+    @Test
+    void sixCharacterPasswordIsAccepted() {
+        when(mapper.countAll()).thenReturn(0L);
+        service.bootstrapAdmin("admin", "abc123");
+        ArgumentCaptor<AppUser> captor = ArgumentCaptor.forClass(AppUser.class);
+        verify(mapper).insert(captor.capture());
+        assertTrue(encoder.matches("abc123", captor.getValue().getPasswordHash()));
+
+        when(mapper.findByUsername("alice")).thenReturn(null);
+        doAnswer(invocation -> {
+            AppUser inserted = invocation.getArgument(0);
+            inserted.setId(11L);
+            return 1;
+        }).when(mapper).insert(any(AppUser.class));
+        AppUser stored = new AppUser();
+        stored.setId(11L);
+        stored.setUsername("alice");
+        stored.setRole("VIEWER");
+        stored.setEnabled(true);
+        when(mapper.findById(11L)).thenReturn(stored);
+
+        UserView view = service.createUser(new CreateUserRequest("alice", "123456", "VIEWER", true));
+        assertEquals("alice", view.username());
     }
 
     @Test
@@ -107,7 +132,7 @@ class AppUserServiceTest {
         assertThrows(BizException.class,
                 () -> service.createUser(new CreateUserRequest("al", STRONG_PASSWORD, "VIEWER", true)));
         assertThrows(BizException.class,
-                () -> service.createUser(new CreateUserRequest("alice", "too-short", "VIEWER", true)));
+                () -> service.createUser(new CreateUserRequest("alice", "short", "VIEWER", true)));
         assertThrows(BizException.class,
                 () -> service.createUser(new CreateUserRequest("alice", STRONG_PASSWORD, "ROOT", true)));
         verify(mapper, never()).insert(any());

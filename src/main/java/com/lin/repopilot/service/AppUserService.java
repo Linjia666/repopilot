@@ -30,7 +30,7 @@ public class AppUserService {
     public static final String ROLE_OPERATOR = "OPERATOR";
     public static final String ROLE_VIEWER = "VIEWER";
     public static final Set<String> ROLES = Set.of(ROLE_ADMIN, ROLE_REVIEWER, ROLE_OPERATOR, ROLE_VIEWER);
-    public static final int MIN_PASSWORD_LENGTH = 12;
+    public static final int MIN_PASSWORD_LENGTH = 6;
     public static final int MAX_PASSWORD_LENGTH = 128;
     private static final Pattern USERNAME_PATTERN = Pattern.compile("[A-Za-z0-9._-]{3,64}");
     private static final Logger log = LoggerFactory.getLogger(AppUserService.class);
@@ -109,7 +109,7 @@ public class AppUserService {
 
     /**
      * Creates the initial ADMIN only when the table is completely empty and both environment
-     * values are present with a valid username and a password of at least 12 characters. Never
+     * values are present with a valid username and a password of at least 6 characters. Never
      * throws for invalid or missing input and never resets an existing account.
      */
     public void bootstrapAdmin(String rawUsername, String password) {
@@ -127,7 +127,7 @@ public class AppUserService {
             return;
         }
         if (password.length() < MIN_PASSWORD_LENGTH || password.length() > MAX_PASSWORD_LENGTH) {
-            log.error("REPOPILOT_ADMIN_PASSWORD 长度不满足要求（12-128），未创建初始管理员");
+            log.error("REPOPILOT_ADMIN_PASSWORD 长度不满足要求（6-128），未创建初始管理员");
             return;
         }
         AppUser user = new AppUser();
@@ -154,7 +154,7 @@ public class AppUserService {
 
     private static String validatePassword(String password) {
         if (password == null || password.length() < MIN_PASSWORD_LENGTH || password.length() > MAX_PASSWORD_LENGTH) {
-            throw new BizException(ErrorCode.INVALID_PARAMETER, "密码长度需为 12-128 个字符");
+            throw new BizException(ErrorCode.INVALID_PARAMETER, "密码长度需为 6-128 个字符");
         }
         return password;
     }

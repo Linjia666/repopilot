@@ -308,6 +308,22 @@ class AuthIntegrationTest {
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
     }
 
+    @Test
+    void sixCharacterPasswordIsAccepted() throws Exception {
+        Auth admin = login("it_admin");
+        mockMvc.perform(withCsrf(post("/api/users"), admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"it_five\",\"password\":\"12345\",\"role\":\"VIEWER\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        mockMvc.perform(withCsrf(post("/api/users"), admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"it_six\",\"password\":\"abc123\",\"role\":\"VIEWER\",\"enabled\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("OK"));
+        login("it_six", "abc123");
+    }
+
     private Auth login(String username) throws Exception {
         return login(username, PASSWORD);
     }

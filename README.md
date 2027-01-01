@@ -49,7 +49,7 @@ flowchart TD
 
 ## 快速开始
 
-环境：JDK 17、Maven 3.6+、Node 22、MySQL 8（`localhost:3306`）。本地开发时 `MYSQL_ROOT_PASSWORD` 与 `BIGMODEL_API_KEY` 仅注入进程环境、不写入任何文件；Docker Compose 部署改用本机未跟踪的 `.env`（由 `.env.example` 复制，`.env` 已被 `.gitignore` 忽略、绝不提交，`.env.example` 仅含占位符）；未配置 LLM key 时调查任务记为 `FAILED / LLM_NOT_CONFIGURED`，不伪造报告。首次启动可用 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥12 字符）在空 `app_user` 表中创建初始 ADMIN，启动后即可用该账号登录。
+环境：JDK 17、Maven 3.6+、Node 22、MySQL 8（`localhost:3306`）。本地开发时 `MYSQL_ROOT_PASSWORD` 与 `BIGMODEL_API_KEY` 仅注入进程环境、不写入任何文件；Docker Compose 部署改用本机未跟踪的 `.env`（由 `.env.example` 复制，`.env` 已被 `.gitignore` 忽略、绝不提交，`.env.example` 仅含占位符）；未配置 LLM key 时调查任务记为 `FAILED / LLM_NOT_CONFIGURED`，不伪造报告。首次启动可用 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥6 字符）在空 `app_user` 表中创建初始 ADMIN，启动后即可用该账号登录。
 
 ```bash
 # 后端（8083，Flyway 迁移建库与升级 repopilot）
@@ -77,14 +77,14 @@ cd frontend && npm run build
   | G1 确认根因、G2 审批/交付、G3 交付、G4 创建 PR、知识发布 | ✓ | ✓ |  |  |
   | 用户管理 `/api/users` | ✓ |  |  |  |
 
-- 初始管理员：仅当 `app_user` 表为空且提供 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥12 字符）时创建；表非空时忽略环境变量；缺失或弱密码只记 WARN/ERROR，**不阻止启动**，不写死默认口令。密码以 BCrypt 哈希保存，接口与日志不返回 `password_hash`。
+- 初始管理员：仅当 `app_user` 表为空且提供 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥6 字符）时创建；表非空时忽略环境变量；缺失或弱密码只记 WARN/ERROR，**不阻止启动**，不写死默认口令。密码以 BCrypt 哈希保存，接口与日志不返回 `password_hash`。
 - 身份字段：请求体中的 `reporter` / `operator` / `reviewer` / `deliveredBy` 等身份字段在控制器层一律覆盖为当前登录用户，service 签名不变；历史工单已记录的 actor 原值保留。
 - 公开端点：`POST /api/auth/login`、`GET /api/auth/csrf`、`GET /api/health` 与 4 个机器通道（`POST /api/events`、`/api/runtime/logs`、`/api/runtime/business-records`、`/api/runtime/pull`，保持 `X-Ingest-Token` 校验）；其余接口（含 `/api/auth/me`、`POST /api/auth/logout`）均需登录。未登录返回 `401 AUTH_REQUIRED`，权限不足返回 `403 FORBIDDEN`，均走既有 `ApiResponse` 信封。
 - 已知限制：内存 Session（重启需重新登录、单实例部署）；角色变更或禁用**不会立即失效**已有 Session（禁用后无法重新登录，已有 Session 到期或重启后失效）；无登录失败锁定/限流；无用户管理前端页面（仅 API）；历史 actor 保留原值。详见 [RP-201/202 验收文档](docs/evaluation/rp201-202-auth-rbac.md)。
 
 ### Docker Compose 一键部署
 
-前置：Docker Desktop（Docker Engine + Docker Compose v2+）。默认宿主端口全部只绑定 `127.0.0.1`：前端 **8090**、后端 **8084**、MySQL **13306**（避开本地开发的 5174/8083/3306，可改 `.env` 的 `FRONTEND_PORT`/`BACKEND_PORT`/`MYSQL_PORT`）。**已启用登录与 RBAC**（见上节）：首次启动前在 `.env` 设置 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥12 字符）创建初始管理员；如需局域网访问，请自行修改 `compose.yaml` 中的端口绑定并自行评估风险。
+前置：Docker Desktop（Docker Engine + Docker Compose v2+）。默认宿主端口全部只绑定 `127.0.0.1`：前端 **8090**、后端 **8084**、MySQL **13306**（避开本地开发的 5174/8083/3306，可改 `.env` 的 `FRONTEND_PORT`/`BACKEND_PORT`/`MYSQL_PORT`）。**已启用登录与 RBAC**（见上节）：首次启动前在 `.env` 设置 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥6 字符）创建初始管理员；如需局域网访问，请自行修改 `compose.yaml` 中的端口绑定并自行评估风险。
 
 ```bash
 cp .env.example .env    # 必改 MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / REPOPILOT_ADMIN_PASSWORD；按需填 BIGMODEL_API_KEY 等
@@ -116,7 +116,7 @@ docker compose logs -f backend
 ## 项目状态
 
 - 后端全量 **725** 测试通过（`-Xmx512m`、不 clean、不并行，旧 699 条零删除、仅 `FlywayMigrationTest` 4 条断言适配 V2，新增 26 条：`AuthIntegrationTest` 11 + `AppUserServiceTest` 15）；前端 `npm run build` 通过。
-- RP-201/202（登录与 RBAC，2026-12-31）：Spring Security 服务端 Session Cookie + CSRF（`XSRF-TOKEN`/`X-XSRF-TOKEN`），4 角色矩阵（ADMIN/REVIEWER/OPERATOR/VIEWER，方法级 `@PreAuthorize`）；`V2__auth_users.sql` 仅新增 `app_user` 表（BCrypt，接口/日志不返回哈希）；`AdminBootstrap` 仅空表 + 环境变量创建初始 ADMIN（≥12 字符，弱密码/缺失不阻止启动）；身份字段控制器层以 principal 覆盖、历史 actor 保留原值；新增公开 `GET /api/health` 并作为 Compose backend healthcheck；401 `AUTH_REQUIRED` / 403 `FORBIDDEN` 走既有信封；前端新增登录页/路由守卫/当前用户展示并移除本地操作者输入。本地 18085 + `repopilot_auth_drill` 演练与 Compose `repopilot-rp201-drill` 演练逐项通过并已清理（未触碰 8083/3306/真实库；真实库 V2 迁移待提交后另行安排）；已知限制：内存 Session（重启失效、单实例）、角色变更/禁用不即时失效已有 Session、无登录失败锁定、无用户管理 UI、`docs/README-full.md` 未同步。详见 [RP-201/202 验收文档](docs/evaluation/rp201-202-auth-rbac.md)。
+- RP-201/202（登录与 RBAC，2026-12-31）：Spring Security 服务端 Session Cookie + CSRF（`XSRF-TOKEN`/`X-XSRF-TOKEN`），4 角色矩阵（ADMIN/REVIEWER/OPERATOR/VIEWER，方法级 `@PreAuthorize`）；`V2__auth_users.sql` 仅新增 `app_user` 表（BCrypt，接口/日志不返回哈希）；`AdminBootstrap` 仅空表 + 环境变量创建初始 ADMIN（≥6 字符，弱密码/缺失不阻止启动）；身份字段控制器层以 principal 覆盖、历史 actor 保留原值；新增公开 `GET /api/health` 并作为 Compose backend healthcheck；401 `AUTH_REQUIRED` / 403 `FORBIDDEN` 走既有信封；前端新增登录页/路由守卫/当前用户展示并移除本地操作者输入。本地 18085 + `repopilot_auth_drill` 演练与 Compose `repopilot-rp201-drill` 演练逐项通过并已清理（演练期间未触碰 8083/3306/真实库）；真实库已于 2027-01-01 完成 V2 迁移（40 表、Flyway 历史 3 行 `0 BASELINE`/`1`/`2`、`app_user` 创建 1 个 ADMIN 账号、38 张原业务表 15,982 行不变），新版 8083 已启动并通过登录、重启后旧 Session 失效与重新登录验证；已知限制：内存 Session（重启失效、单实例）、角色变更/禁用不即时失效已有 Session、无登录失败锁定、无用户管理 UI、`docs/README-full.md` 未同步。详见 [RP-201/202 验收文档](docs/evaluation/rp201-202-auth-rbac.md)。
 - RP-103（Docker Compose 一键部署，2026-12-31）：新增根 `compose.yaml` / `.env.example` / `.dockerignore`、`docker/backend/Dockerfile`、`docker/frontend/Dockerfile` + `docker/frontend/nginx.conf`；三服务（`mysql:8.0` + 多阶段后端 + nginx 前端），默认仅 `127.0.0.1:8090/8084/13306`；演练项目 `repopilot-rp103-drill` 实测空库 Flyway 建库（39 表、历史 1 条 `1 baseline SQL`）、nginx 入口建工单与 SPA 回退、`LLM_NOT_CONFIGURED` 与 `503 SANDBOX_UNAVAILABLE` 负向、restart 与 down/up 持久化全部通过；Compose 下沙箱不可用为已知限制（不挂 docker.sock、不降级宿主机）；本地 699 测试通过、旧测试零删改，`application.properties`/Java/`pom.xml`/`frontend/src`/`.gitignore` 零改动，详见 [RP-103 验收文档](docs/evaluation/rp103-docker-compose.md)。
 - RP-102（Flyway 数据库迁移，2026-12-31）：Flyway 11.7.2 接管 schema 演进，`V1__baseline.sql` 冻结 38 表基线（`schema.sql` 已移除）；新增 5 条迁移测试（694+5=699）；throwaway 空库与导入备份的旧库演练均通过（baseline 0 + V1 success、逐表行数不变、二次启动无新历史行）；真实库 `repopilot` 切换后 `flyway_schema_history` 为 `0 BASELINE + 1 SQL`、39 表、38 业务表 15,982 行与切换前一致、二次启动无副作用。本机 MySQL 9.0.1 触发 Flyway 官方最高支持 8.1 的版本告警（CI `mysql:8` 在支持范围内，本机经实测可用），详见 [RP-102 验收文档](docs/evaluation/rp102-flyway.md)。
 - Phase 15 实机：工单 #23 自动修复循环 3 轮均 `COMPILE_FAILED`，终态 `EXHAUSTED`，**模型修复成功率 0/3 轮（0/1 案例）**；工单保持 `FIXING`，G2 正确拦截批准（`canApprove=false`，无豁免），未自动批准/交付、不回写业务仓库。

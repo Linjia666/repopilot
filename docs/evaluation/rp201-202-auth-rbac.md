@@ -11,7 +11,7 @@
   - G1 确认根因、G2 审批/交付、G3 交付、G4 创建 PR、知识发布：`REVIEWER` + `ADMIN`；
   - 用户管理 `/api/users`：仅 `ADMIN`。
 - 数据：`V2__auth_users.sql` 仅新增 `app_user` 表（BCrypt 哈希、角色、启用状态），接口与日志永不返回 `password_hash`。
-- 初始管理员：`AdminBootstrap` 仅在 `app_user` 为空且提供 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥12 字符）时创建；表非空忽略环境变量；缺失/弱密码只记 WARN/ERROR，不阻止启动，不写死默认口令。
+- 初始管理员：`AdminBootstrap` 仅在 `app_user` 为空且提供 `REPOPILOT_ADMIN_USERNAME` / `REPOPILOT_ADMIN_PASSWORD`（≥6 字符）时创建；表非空忽略环境变量；缺失/弱密码只记 WARN/ERROR，不阻止启动，不写死默认口令。
 - 身份字段：控制器层把请求体/参数中的 `reporter` / `operator` / `reviewer` / `deliveredBy` 等覆盖为登录 principal（`CurrentUser.resolve`），service 签名不变；`CurrentUser.resolve(fallback)` 的 fallback 仅用于 standalone 单元测试。历史 `bug_ticket.reporter` / `ticket_audit.actor` 等旧值不回溯。
 - 公开端点：`POST /api/auth/login`、`GET /api/auth/csrf`、`GET /api/health`，以及 4 个机器通道 `POST /api/events`、`/api/runtime/logs`、`/api/runtime/business-records`、`/api/runtime/pull`（保持 `X-Ingest-Token` 自己校验）；`/api/auth/me`、`/api/auth/logout` 需要登录。
 - 错误信封：401 `AUTH_REQUIRED`（另有登录失败 `INVALID_CREDENTIALS` 401）、403 `FORBIDDEN`（含方法级 `AccessDeniedException`），沿用 `ApiResponse` 信封。新增 `GET /api/health` 仅返回 `{"status":"UP"}`。
